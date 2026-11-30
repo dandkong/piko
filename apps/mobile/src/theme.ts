@@ -98,6 +98,9 @@ export const motion = {
   drawerIn: 260,
   drawerOut: 200,
   tabSlide: 260,
+  sendScroll: 220,
+  replyWaitingDelay: 40,
+  replyWaitingIn: 100,
 } as const;
 
 /** Neutral interaction states stay gray in both palettes; blue is reserved for primary actions. */

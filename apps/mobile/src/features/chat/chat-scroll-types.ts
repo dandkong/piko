@@ -5,6 +5,7 @@ import type { Message } from "../../../../../shared/chat";
 export type ChatScrollOptions = {
   loading: boolean;
   submitting: boolean;
+  latestLocalSendId?: string;
   onNearStart: () => void;
 };
 

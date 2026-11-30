@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { FlatList } from "react-native";
 import type { Message } from "../../../../../shared/chat";
+import { motion } from "../../theme";
 import { BOTTOM_EPSILON, type ChatScroll, type ChatScrollOptions } from "./chat-scroll-types";
 
 /** Web owns scroll geometry directly, not RN Web's deferred onLayout measurements. */
@@ -9,8 +10,10 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
   const latest = useRef(options);
   latest.current = options;
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const previousSend = useRef({ id: options.latestLocalSendId, submitting: options.submitting });
   const control = useRef<{
     latest: (animated: boolean) => void;
+    send: () => void;
     sync: () => void;
     beforePrepend: () => void;
   } | null>(null);
@@ -24,6 +27,7 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
     let touching = false;
     let touchY = 0;
     let anchor: { element: HTMLElement; top: number } | undefined;
+    let sendSlide: { from: number; startedAt: number; frame: number } | undefined;
     // Browser anchoring and application following must not both adjust the offset.
     const previousAnchor = node.style.overflowAnchor;
     node.style.overflowAnchor = "none";
@@ -38,10 +42,16 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
     const publish = () => setAwayFromLatest(
       !latest.current.loading && !following && !atBottom(),
     );
+    const cancelSendSlide = () => {
+      if (!sendSlide) return;
+      cancelAnimationFrame(sendSlide.frame);
+      sendSlide = undefined;
+    };
     const sync = () => {
       if (!node.clientHeight) return;
       if (following) {
-        moveToBottom(false);
+        // One owner writes the scroll offset during a send, even as the content resizes.
+        if (!sendSlide) moveToBottom(false);
       } else if (anchor?.element.isConnected) {
         // Preserve the visible message when an older history page is prepended.
         node.scroll({ top: node.scrollTop + anchor.element.getBoundingClientRect().top - anchor.top, behavior: "instant" });
@@ -49,11 +59,13 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
       publish();
     };
     const pause = () => {
+      cancelSendSlide();
       following = false;
       leftBottom = !atBottom();
       anchor = undefined;
     };
     const resume = (animated: boolean) => {
+      cancelSendSlide();
       following = true;
       leftBottom = false;
       anchor = undefined;
@@ -63,6 +75,31 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
       } else {
         sync();
       }
+    };
+    const send = () => {
+      cancelSendSlide();
+      following = true;
+      leftBottom = false;
+      anchor = undefined;
+      publish();
+      const step = (now: number) => {
+        if (!sendSlide) return;
+        const { from, startedAt } = sendSlide;
+        const bottom = bottomOffset();
+        const progress = Math.min(1, (now - startedAt) / motion.sendScroll);
+        if (progress === 1) {
+          cancelSendSlide();
+          sync();
+          return;
+        }
+        const eased = progress * (2 - progress);
+        const top = Math.min(bottom, Math.max(node.scrollTop, from + (bottom - from) * eased));
+        if (Math.abs(top - node.scrollTop) >= 0.5) {
+          node.scroll({ top, behavior: "instant" });
+        }
+        sendSlide.frame = requestAnimationFrame(step);
+      };
+      sendSlide = { from: node.scrollTop, startedAt: performance.now(), frame: requestAnimationFrame(step) };
     };
     const onScroll = () => {
       if (!atBottom()) leftBottom = true;
@@ -131,6 +168,7 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
     window.addEventListener("keydown", onKeyDown);
     control.current = {
       latest: resume,
+      send,
       sync,
       beforePrepend: () => {
         if (following) return;
@@ -143,6 +181,7 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
     sync();
     return () => {
       control.current = null;
+      cancelSendSlide();
       observer.disconnect();
       node.style.overflowAnchor = previousAnchor;
       node.removeEventListener("scroll", onScroll);
@@ -156,8 +195,11 @@ export function useChatScroll(options: ChatScrollOptions): ChatScroll {
   }, []);
 
   useLayoutEffect(() => {
-    if (options.submitting) control.current?.latest(false);
-  }, [options.submitting]);
+    const { latestLocalSendId: id, submitting } = options;
+    const previous = previousSend.current;
+    previousSend.current = { id, submitting };
+    if ((id && id !== previous.id) || (submitting && !previous.submitting)) control.current?.send();
+  }, [options.latestLocalSendId, options.submitting]);
   useLayoutEffect(() => { control.current?.sync(); }, [options.loading]);
 
   return {

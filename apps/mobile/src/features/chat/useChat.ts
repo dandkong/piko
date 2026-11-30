@@ -63,6 +63,7 @@ export function useChat(
   const [activity, setActivity] = useState<ConversationActivity>({ kind: "idle" });
   const [stopping, setStopping] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [latestLocalSendId, setLatestLocalSendId] = useState<string>();
   const [retrying, setRetrying] = useState(false);
   const checking = useRef(false);
   const [operationError, setOperationError] = useState<OperationError>();
@@ -253,7 +254,11 @@ export function useChat(
       pending.current = input;
       sending.current = true;
       setSubmitting(true);
-      if (!retry) { setDraft(""); setAttachments([]); }
+      if (!retry) {
+        setLatestLocalSendId(input.id);
+        setDraft("");
+        setAttachments([]);
+      }
       setOperationError(undefined);
       setHistory((current) => ({
         ...current,
@@ -385,6 +390,7 @@ export function useChat(
     loading,
     busy,
     submitting,
+    latestLocalSendId,
     awaitingReply: !loading && !stopping && operationError?.kind !== "send" && (submitting || busy),
     error,
     errorTone: operationError ? "error" as const : executionNotice?.tone ?? "error" as const,

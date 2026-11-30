@@ -8,6 +8,7 @@ import {
   type ListRenderItemInfo,
 } from "react-native";
 import { ArrowDown } from "lucide-react-native";
+import Animated from "react-native-reanimated";
 import { CHAT_PAGE_SIZE, type Message, type MessageAttachment } from "../../../../../shared/chat";
 import { useTheme } from "../../theme";
 import { useTranslation } from "../../i18n";
@@ -21,6 +22,7 @@ import { useChatStyles } from "./styles";
 import { formatTimestamp, shouldShowTimestamp } from "./time-divider";
 import { useChatScroll } from "./useChatScroll";
 import { ReplyWaitingDots } from "./ReplyWaitingDots";
+import { useReplyWaitingEntrance } from "./useReplyWaitingEntrance";
 
 export const MESSAGE_GAP = 13;
 const MessageSeparator = () => <View style={{ height: MESSAGE_GAP }} />;
@@ -35,7 +37,8 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useChatStyles();
-  const { messages, messageKey, loading, submitting, awaitingReply, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
+  const { messages, messageKey, loading, submitting, latestLocalSendId, awaitingReply, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
+  const waitingStyle = useReplyWaitingEntrance(latestLocalSendId);
   // On Web, the first bottom measurement must include the entire already-loaded
   // history. Freezing this count avoids growing the initial window on prepend.
   const [initialRenderCount] = useState(() =>
@@ -43,17 +46,18 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
   );
   const lastMessage = messages[messages.length - 1];
   const hasEmptyAssistant = lastMessage?.role === "assistant" && !lastMessage.content.trim() && !lastMessage.attachments?.length;
-  const showWaiting = awaitingReply && (lastMessage?.role === "user" ||
-    (hasEmptyAssistant && messages[messages.length - 2]?.role === "user"));
+  const waitingAfter = hasEmptyAssistant ? messages[messages.length - 2] : lastMessage;
+  const showWaiting = awaitingReply && waitingAfter?.role === "user";
   const waitingBubble = showWaiting ? (
-    <View accessible accessibilityLabel={t("chat.awaitingReply")} testID="chat-reply-waiting"
-      style={[styles.bubble, styles.assistantBubble]}>
+    <Animated.View accessible accessibilityLabel={t("chat.awaitingReply")} testID="chat-reply-waiting"
+      style={[styles.bubble, styles.assistantBubble, latestLocalSendId && waitingAfter.requestId === latestLocalSendId ? waitingStyle : undefined]}>
       <ReplyWaitingDots />
-    </View>
+    </Animated.View>
   ) : null;
   const scroll = useChatScroll({
     loading,
     submitting,
+    latestLocalSendId,
     onNearStart: () => {
       if (hasOlder && !loadingOlder && !olderError) fetchOlder();
     },
@@ -65,23 +69,16 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
     const previous = messages[index - 1];
     const divider = shouldShowTimestamp(previous?.createdAt, item.createdAt)
       ? <Text accessibilityLabel={t("chat.messageTime")} style={styles.timeDivider}>{formatTimestamp(item.createdAt, Date.now(), language)}</Text> : null;
+    const body = (
+      <View style={{ gap: 7 }}>
+        <AttachmentList attachments={item.attachments} onPreview={onAttachmentPreview} onDownloadError={onDownloadError} />
+        {hasContent && <MarkdownContent content={item.content} streaming={item.role === "assistant" && item.id.startsWith("live-")} />}
+      </View>
+    );
     return (
       <>
         {divider}
-        <View
-          testID={`chat-message-${item.id}`}
-          style={[styles.bubble, item.role === "user" ? styles.userBubble : styles.assistantBubble]}
-        >
-          <View style={{ gap: 7 }}>
-            <AttachmentList attachments={item.attachments} onPreview={onAttachmentPreview} onDownloadError={onDownloadError} />
-            {hasContent ? (
-              <MarkdownContent
-                content={item.content}
-                streaming={item.role === "assistant" && item.id.startsWith("live-")}
-              />
-            ) : null}
-          </View>
-        </View>
+        <View testID={`chat-message-${item.id}`} style={[styles.bubble, item.role === "user" ? styles.userBubble : styles.assistantBubble]}>{body}</View>
       </>
     );
   };
