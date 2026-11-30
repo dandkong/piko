@@ -1,6 +1,8 @@
+import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Text,
   View,
   type ListRenderItemInfo,
@@ -33,6 +35,11 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
   const { t, language } = useTranslation();
   const styles = useChatStyles();
   const { messages, messageKey, loading, submitting, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
+  // On Web, the first bottom measurement must include the entire already-loaded
+  // history. Freezing this count avoids growing the initial window on prepend.
+  const [initialRenderCount] = useState(() =>
+    Platform.OS === "web" ? Math.max(CHAT_PAGE_SIZE, messages.length) : CHAT_PAGE_SIZE,
+  );
   const lastMessage = messages[messages.length - 1];
   const assistantStreaming = lastMessage?.role === "assistant" && lastMessage.id.startsWith("live-");
   const scroll = useChatScroll({
@@ -76,8 +83,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
         <FlatList
           testID="chat-list"
           ref={scroll.listRef}
-          // Mount a whole history page at once so the first paint already has its full height.
-          initialNumToRender={CHAT_PAGE_SIZE}
+          initialNumToRender={initialRenderCount}
           maxToRenderPerBatch={CHAT_PAGE_SIZE}
           windowSize={CHAT_PAGE_SIZE * 2 + 1}
           updateCellsBatchingPeriod={0}
