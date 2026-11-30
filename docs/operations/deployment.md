@@ -17,7 +17,7 @@ PIKO_HOME=/home/your-user/.piko bun run start
 
 ## Web 与 API 地址
 
-生产 Web 默认同源访问 API，反向代理应保留原始 `Host`，无需配置公网域名。开发 Web 可在构建前使用 `EXPO_PUBLIC_PIKO_API_URL` 指定后端，并在后端配置允许的开发 Origin。原生客户端在登录页设置服务器地址。Web 支持添加到主屏幕，但没有离线 Service Worker。
+生产 Web 默认同源访问 API，反向代理应保留原始 `Host`，无需配置公网域名。开发 Web 可在构建前使用 `EXPO_PUBLIC_PIKO_API_URL` 指定后端，并在后端配置允许的开发 Origin。原生客户端在登录页设置服务器地址。Web 支持添加到主屏幕，但没有离线 Service Worker。普通 PWA 图标和 Apple Touch Icon 使用透明底 PNG；Android 的自适应裁切图标保留实底。安装后的图标是否显示透明背景由浏览器和系统决定，已安装的图标也可能继续使用旧资源。
 
 ## 网络访问与安全边界
 
