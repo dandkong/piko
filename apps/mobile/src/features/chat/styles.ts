@@ -177,7 +177,7 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     minHeight: 44,
     maxHeight: 140,
     color: colors.text,
-    fontSize: 17,
+    fontSize: 16,
     lineHeight: 24,
     paddingHorizontal: 2,
     paddingTop: 10,
