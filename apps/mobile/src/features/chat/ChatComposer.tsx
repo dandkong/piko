@@ -156,7 +156,6 @@ export function ChatComposer({
           placeholderTextColor={colors.muted}
           style={[styles.input, webInputStyle, { height: inputHeight }]}
           multiline
-          editable={!loading}
           submitBehavior={Platform.OS === "web" ? "newline" : "submit"}
           returnKeyType="send"
           onSubmitEditing={
