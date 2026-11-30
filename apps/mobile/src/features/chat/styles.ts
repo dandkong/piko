@@ -61,6 +61,20 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     backgroundColor: colors.agentCard,
     borderBottomLeftRadius: radii.control,
   },
+  replyWaitingDots: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    width: 36,
+    height: 24,
+  },
+  replyWaitingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: radii.pill,
+    backgroundColor: colors.muted,
+  },
   latestButtonOverlay: {
     position: "absolute",
     left: 0,

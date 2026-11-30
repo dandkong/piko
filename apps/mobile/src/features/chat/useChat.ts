@@ -385,6 +385,7 @@ export function useChat(
     loading,
     busy,
     submitting,
+    awaitingReply: !loading && !stopping && operationError?.kind !== "send" && (submitting || busy),
     error,
     errorTone: operationError ? "error" as const : executionNotice?.tone ?? "error" as const,
     retryLabel,

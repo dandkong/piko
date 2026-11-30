@@ -20,6 +20,7 @@ import { useChatStore } from "./ChatProvider";
 import { useChatStyles } from "./styles";
 import { formatTimestamp, shouldShowTimestamp } from "./time-divider";
 import { useChatScroll } from "./useChatScroll";
+import { ReplyWaitingDots } from "./ReplyWaitingDots";
 
 export const MESSAGE_GAP = 13;
 const MessageSeparator = () => <View style={{ height: MESSAGE_GAP }} />;
@@ -34,14 +35,22 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useChatStyles();
-  const { messages, messageKey, loading, submitting, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
+  const { messages, messageKey, loading, submitting, awaitingReply, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
   // On Web, the first bottom measurement must include the entire already-loaded
   // history. Freezing this count avoids growing the initial window on prepend.
   const [initialRenderCount] = useState(() =>
     Platform.OS === "web" ? Math.max(CHAT_PAGE_SIZE, messages.length) : CHAT_PAGE_SIZE,
   );
   const lastMessage = messages[messages.length - 1];
-  const assistantStreaming = lastMessage?.role === "assistant" && lastMessage.id.startsWith("live-");
+  const hasEmptyAssistant = lastMessage?.role === "assistant" && !lastMessage.content.trim() && !lastMessage.attachments?.length;
+  const showWaiting = awaitingReply && (lastMessage?.role === "user" ||
+    (hasEmptyAssistant && messages[messages.length - 2]?.role === "user"));
+  const waitingBubble = showWaiting ? (
+    <View accessible accessibilityLabel={t("chat.awaitingReply")} testID="chat-reply-waiting"
+      style={[styles.bubble, styles.assistantBubble]}>
+      <ReplyWaitingDots />
+    </View>
+  ) : null;
   const scroll = useChatScroll({
     loading,
     submitting,
@@ -52,7 +61,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
   const fetchOlder = () => void loadOlder(scroll.beforePrepend);
   const renderMessage = ({ item, index }: ListRenderItemInfo<Message>) => {
     const hasContent = !!item.content.trim();
-    if (!hasContent && !item.attachments?.length) return null;
+    if (!hasContent && !item.attachments?.length) return item === lastMessage && hasEmptyAssistant ? waitingBubble : null;
     const previous = messages[index - 1];
     const divider = shouldShowTimestamp(previous?.createdAt, item.createdAt)
       ? <Text accessibilityLabel={t("chat.messageTime")} style={styles.timeDivider}>{formatTimestamp(item.createdAt, Date.now(), language)}</Text> : null;
@@ -89,7 +98,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
           updateCellsBatchingPeriod={0}
           style={styles.conversation}
           data={messages}
-          extraData={language}
+          extraData={showWaiting ? `${language}:waiting` : language}
           keyExtractor={messageKey}
           renderItem={renderMessage}
           ItemSeparatorComponent={MessageSeparator}
@@ -120,6 +129,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
           ) : undefined}
           ListFooterComponent={(
             <View>
+              {showWaiting && !hasEmptyAssistant && <View style={{ marginTop: MESSAGE_GAP }}>{waitingBubble}</View>}
               {!!error && (
                 <View style={{ marginVertical: 10 }}><ErrorNotice message={error} tone={errorTone}
                   actionLabel={retryLabel} onAction={() => void retry()} busy={retryBusy} onDismiss={dismissError}
