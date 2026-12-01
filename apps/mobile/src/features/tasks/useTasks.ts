@@ -26,7 +26,9 @@ export function useTasks(onToast: (message: string) => void, visible = true) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [deleteError, setDeleteError] = useState("");
+  const [deletingId, setDeletingId] = useState<string>();
+  const deleting = useRef<string | undefined>(undefined);
+  const pendingDelete = useRef<{ id: string; requestId: string } | undefined>(undefined);
   const [refresh, setRefresh] = useState(0);
   const [openSections, setOpenSections] = useState({
     active: true,
@@ -103,7 +105,6 @@ export function useTasks(onToast: (message: string) => void, visible = true) {
     // Invalidate any snapshot started before the mutation.
     generation.current++;
     setBusy(true);
-    if (body.action === "delete") setDeleteError("");
     const signature = JSON.stringify(body);
     if (pending.current?.signature !== signature)
       pending.current = {
@@ -116,17 +117,12 @@ export function useTasks(onToast: (message: string) => void, visible = true) {
       // A refresh may have started while the command was in flight.
       generation.current++;
       pending.current = undefined;
-      if (body.action === "delete") {
-        setTasks((items) => items.filter((item) => item.id !== body.id));
-        if (selection.current === body.id) openTask();
-      }
       setRefresh((count) => count + 1);
       return true;
     } catch (failure) {
       if (mounted.current) {
         const message = errorMessage(failure, t("tasks.operationUnconfirmed"), t);
-        if (body.action === "delete") setDeleteError(message);
-        else onToast(message);
+        onToast(message);
         setRefresh((count) => count + 1);
       }
       return false;
@@ -144,8 +140,32 @@ export function useTasks(onToast: (message: string) => void, visible = true) {
   const runTask = (entry: AssistantTask) =>
     send({ action: "run", id: entry.id });
   const deleteTask = async (entry: AssistantTask) => {
-    const succeeded = await send({ action: "delete", id: entry.id });
-    return succeeded;
+    if (deleting.current) return;
+    deleting.current = entry.id;
+    setDeletingId(entry.id);
+    if (pendingDelete.current?.id !== entry.id)
+      pendingDelete.current = { id: entry.id, requestId: createUuidV4() };
+    generation.current++;
+    if (selection.current === entry.id) openTask();
+    try {
+      await sendCommand({ action: "delete", ...pendingDelete.current });
+      pendingDelete.current = undefined;
+      if (mounted.current) {
+        generation.current++;
+        setTasks((items) => items.filter((item) => item.id !== entry.id));
+      }
+    } catch (failure) {
+      if (mounted.current) {
+        generation.current++;
+        onToast(errorMessage(failure, t("tasks.operationUnconfirmed"), t));
+      }
+    } finally {
+      deleting.current = undefined;
+      if (mounted.current) {
+        setDeletingId(undefined);
+        setRefresh((count) => count + 1);
+      }
+    }
   };
   const toggleSection = (section: "active" | "archived") => {
     setOpenSections((value) => ({ ...value, [section]: !value[section] }));
@@ -164,8 +184,7 @@ export function useTasks(onToast: (message: string) => void, visible = true) {
     toggleArchive,
     runTask,
     deleteTask,
-    deleteError,
-    clearDeleteError: () => setDeleteError(""),
+    deletingId,
     reload: () => setRefresh(count => count + 1),
     toggleSection,
   };

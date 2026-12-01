@@ -64,12 +64,10 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
   const styles = useThemeStyles(createStyles);
   const {
     tasks, hasLoadedTasks, selected, detail, loading, busy, error, openSections, openTask,
-    toggleArchive, runTask, deleteTask, deleteError, clearDeleteError, reload, toggleSection,
+    toggleArchive, runTask, deleteTask, deletingId, reload, toggleSection,
   } = state;
   const [menu, setMenu] = useState<MenuState>();
   const [pendingDelete, setPendingDelete] = useState<AssistantTask>();
-  const [deleting, setDeleting] = useState(false);
-  const deletingRef = useRef(false);
   const anchors = useRef(new Map<string, ComponentRef<typeof View>>());
   const { width, height } = useWindowDimensions();
   useDismissOnBack(!!menu, () => setMenu(undefined));
@@ -83,19 +81,13 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
   });
   const confirmDelete = (task: AssistantTask) => {
     setMenu(undefined);
-    clearDeleteError();
     setPendingDelete(task);
   };
-  const remove = async () => {
-    if (!pendingDelete || deletingRef.current) return;
-    deletingRef.current = true;
-    setDeleting(true);
-    try {
-      if (await deleteTask(pendingDelete)) setPendingDelete(undefined);
-    } finally {
-      deletingRef.current = false;
-      setDeleting(false);
-    }
+  const remove = () => {
+    if (!pendingDelete) return;
+    const task = pendingDelete;
+    setPendingDelete(undefined);
+    void deleteTask(task);
   };
   const currentTask = detail?.task;
   const activeTasks = tasks.filter((value) => value.status === "active");
@@ -103,10 +95,10 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
   const records = detail?.executions.filter(isFinished) ?? [];
   const renderTask = (value: AssistantTask) => {
     return (
-      <TactileListRow key={value.id} surfaceVariant="card" disabled={busy} style={styles.row}>
+      <TactileListRow key={value.id} surfaceVariant="card" disabled={busy || deletingId === value.id} style={styles.row}>
         <TactilePressable
           accessibilityRole="button"
-          disabled={busy}
+          disabled={busy || deletingId === value.id}
           onPress={() => openTask(value.id)}
           scaleTo={1}
           style={styles.cardBodyHit}
@@ -130,7 +122,7 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
             accessibilityLabel={t("tasks.menu", { title: value.title })}
             accessibilityHint={t("tasks.menuHint")}
             accessibilityState={{ expanded: menu?.task.id === value.id }}
-            disabled={busy}
+            disabled={busy || deletingId === value.id}
             onPress={() => openMenu(value)}
             scaleTo={0.94}
             style={styles.menuHit}
@@ -297,10 +289,9 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
           <ConfirmationDialogContent
             title={t("tasks.deleteTitle", { title: pendingDelete.title })}
             message={t("tasks.deleteMessage")}
-            onCancel={() => { setPendingDelete(undefined); clearDeleteError(); }}
-            onConfirm={() => void remove()}
-            busy={deleting || busy}
-            error={deleteError}
+            onCancel={() => setPendingDelete(undefined)}
+            onConfirm={remove}
+            busy={busy}
             testID="task-delete-dialog"
           />
         ) : menu ? (
@@ -339,7 +330,7 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
                 hint: t(menu.task.latest?.status === "running" ? "tasks.stopFirst" : "tasks.deleteHint"),
                 icon: <Trash2 size={18} strokeWidth={1.8} color={colors.danger} />,
                 destructive: true,
-                disabled: busy || menu.task.latest?.status === "running",
+                disabled: busy || !!deletingId || menu.task.latest?.status === "running",
                 onPress: () => confirmDelete(menu.task),
               },
             ]}

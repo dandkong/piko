@@ -51,9 +51,8 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
   const [sortReady, setSortReady] = useState(false);
   const [menu, setMenu] = useState<MenuState>();
   const [pendingDelete, setPendingDelete] = useState<ArtifactEntry>();
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const deletingRef = useRef(false);
+  const [deletingPath, setDeletingPath] = useState<string>();
+  const deletingRef = useRef<string | undefined>(undefined);
   const anchors = useRef(new Map<string, ComponentRef<typeof View>>());
   const sortAnchor = useRef<ComponentRef<typeof View>>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -76,7 +75,6 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
     if (!visible) {
       setMenu(undefined);
       setPendingDelete(undefined);
-      setDeleteError("");
       return;
     }
     const controller = new AbortController();
@@ -118,12 +116,14 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
     setPath(value);
   };
   const openEntry = (entry: ArtifactEntry) => {
+    if (deletingRef.current === entry.path) return;
     if (entry.kind === "directory") navigateTo(entry.path);
     else onPreview(entry);
   };
   const openMenu = (entry: ArtifactEntry) => {
+    if (deletingRef.current === entry.path) return;
     anchors.current.get(entry.path)?.measureInWindow((x, y, w, h) => {
-      if (!visibleRef.current) return;
+      if (!visibleRef.current || deletingRef.current === entry.path) return;
       const menuWidth = 176;
       const menuHeight = entry.kind === "file" ? 112 : 64;
       const below = y + h + 4;
@@ -156,35 +156,37 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
     requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: 0, animated: false }));
   };
   const download = (entry: ArtifactEntry) => {
+    if (deletingRef.current === entry.path) return;
     setMenu(undefined);
     void downloadFile(artifactDownloadUrl(entry.path)).catch(() => {
       onToast(t("artifacts.downloadFailed"));
     });
   };
   const confirmDelete = (entry: ArtifactEntry) => {
+    if (deletingRef.current !== undefined) return;
     setMenu(undefined);
-    setDeleteError("");
     setPendingDelete(entry);
   };
   const remove = async () => {
-    if (!pendingDelete || deletingRef.current) return;
-    deletingRef.current = true;
-    setDeleting(true);
-    setDeleteError("");
+    const deleted = pendingDelete;
+    if (!deleted || deletingRef.current !== undefined) return;
+    deletingRef.current = deleted.path;
+    setDeletingPath(deleted.path);
+    setPendingDelete(undefined);
     try {
-      const deleted = pendingDelete;
       await deleteArtifact(deleted.path);
-      // Invalidate any listing started before the mutation, even if abort is ignored.
+      // Invalidate listings started before the mutation, even if abort is ignored.
       ++requestVersion.current;
       setEntries(previous => loadedPath.current === currentPath.current
         ? previous.filter(entry => entry.path !== deleted.path) : previous);
-      setPendingDelete(undefined);
-      refresh();
     } catch (cause) {
-      setDeleteError(errorMessage(cause, t("posts.deleteUnconfirmed"), t));
+      ++requestVersion.current;
+      onToast(errorMessage(cause, t("posts.deleteUnconfirmed"), t));
     } finally {
-      deletingRef.current = false;
-      setDeleting(false);
+      deletingRef.current = undefined;
+      setDeletingPath(undefined);
+      // Reconcile on both success and ambiguous failure; never retry the deletion.
+      refresh();
     }
   };
 
@@ -260,6 +262,7 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
             accessibilityRole="button"
             accessibilityLabel={t(entry.kind === "directory" ? "artifacts.openFolder" : "artifacts.viewFile", { name: entry.name })}
             accessibilityHint={t(entry.kind === "directory" ? "artifacts.enter" : entry.preview ? "artifacts.preview" : "artifacts.info")}
+            disabled={deletingPath === entry.path}
             onPress={() => openEntry(entry)}
             scaleTo={1}
             style={styles.rowHit}
@@ -288,6 +291,7 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
               accessibilityLabel={t(entry.kind === "directory" ? "artifacts.moreFolder" : "artifacts.moreFile", { name: entry.name })}
               accessibilityHint={t(entry.kind === "file" ? "artifacts.downloadDelete" : "artifacts.deleteFolder")}
               accessibilityState={{ expanded: menu?.kind === "entry" && menu.entry.path === entry.path }}
+              disabled={deletingPath === entry.path}
               onPress={() => openMenu(entry)}
               scaleTo={0.94}
               style={styles.menuHit}
@@ -314,8 +318,6 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
             message={t(pendingDelete.kind === "directory" ? "artifacts.deleteFolderMessage" : "artifacts.deleteFileMessage")}
             onCancel={() => setPendingDelete(undefined)}
             onConfirm={() => void remove()}
-            busy={deleting}
-            error={deleteError}
             testID="artifact-delete-dialog"
           />
         ) : menu?.kind === "sort" ? (
@@ -357,6 +359,7 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
                 hint: t(menu.entry.kind === "directory" ? "artifacts.deleteFolderHint" : "artifacts.deleteFileHint"),
                 icon: <Trash2 size={18} strokeWidth={1.8} color={colors.danger} />,
                 destructive: true,
+                disabled: deletingPath !== undefined,
                 onPress: () => confirmDelete(menu.entry),
               },
             ]}

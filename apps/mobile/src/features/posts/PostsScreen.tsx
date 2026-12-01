@@ -10,7 +10,7 @@ import { PostActions } from "./PostActions";
 import { TextButton } from "../../components/TextButton";
 import { radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import type { FeedbackTone } from "../../components/FeedbackToast";
-import { generatePost, loadPosts, loadPostGeneration } from "./api";
+import { deletePost, generatePost, loadPosts, loadPostGeneration } from "./api";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { ApiError, errorMessage } from "../../api/errors";
 import { createUuidV4 } from "../../utils/uuid";
@@ -23,11 +23,11 @@ const dayTime = (value: number, locale: string) => new Date(value).toLocaleStrin
 /** Private posts use the same card surface and reader as the rest of the app. */
 type PostsScreenProps = {
   topInset: number; bottomInset: number; onPreview: (post: PostSummary) => void;
-  revision: number; onDeleted: (id: string) => void;
+  onDeleted: (id: string) => void;
   onToast: (message: string, tone?: FeedbackTone) => void;
 };
 
-export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, onDeleted, visible, deletedPostId }: PostsScreenProps & { visible: boolean; deletedPostId?: string }) {
+export function PostsTab({ topInset, bottomInset, onPreview, onToast, onDeleted, visible }: PostsScreenProps & { visible: boolean }) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const translateRef = useRef(t);
@@ -44,6 +44,8 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, 
   const request = useRef<AbortController | undefined>(undefined);
   const generationRequest = useRef<AbortController | undefined>(undefined);
   const [generating, setGenerating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string>();
+  const deleting = useRef(false);
   const moreBefore = useRef<string | undefined>(undefined);
   const pageDepth = useRef(0);
   const lastPostId = useRef<string | undefined>(undefined);
@@ -152,19 +154,27 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, 
       }
     }
   }, [onToast, refresh, t]);
-  // A deletion invalidates every in-flight list response before changing the cache.
-  const lastDeletion = useRef<{ revision: number; id?: string }>({ revision, id: deletedPostId });
-  useEffect(() => {
-    const previous = lastDeletion.current;
-    lastDeletion.current = { revision, id: deletedPostId };
-    if (deletedPostId && (previous.revision !== revision || previous.id !== deletedPostId)) {
+  const removePost = async (id: string) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setDeletingId(id);
+    try {
+      await deletePost(id);
+      // A pre-delete response must not put the removed post back.
       request.current?.abort();
       request.current = undefined;
       setLoading(false);
-      if (lastPostId.current === deletedPostId) lastPostId.current = undefined;
-      setPosts(current => current.filter(post => post.id !== deletedPostId));
+      if (lastPostId.current === id) lastPostId.current = undefined;
+      setPosts(current => current.filter(post => post.id !== id));
+      onDeleted(id);
+    } catch (cause) {
+      onToast(errorMessage(cause, t("posts.deleteUnconfirmed"), t));
+    } finally {
+      deleting.current = false;
+      setDeletingId(undefined);
+      void refresh(false, true);
     }
-  }, [revision, deletedPostId]);
+  };
   useEffect(() => {
     if (!visible) return;
     void refresh(false, hasCache.current);
@@ -175,7 +185,7 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, 
       setLoading(false);
       subscription.remove();
     };
-  }, [refresh, visible, revision]);
+  }, [refresh, visible]);
   useEffect(() => () => {
     request.current?.abort();
     generationRequest.current?.abort();
@@ -203,7 +213,7 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, 
     {posts.map(post => <TactileListRow key={post.id} surfaceVariant="card" style={styles.cardRow}>
       <TactilePressable variant="plain" stateFill={false} scaleTo={1} style={styles.cardHit}
       accessibilityRole="button" accessibilityLabel={t("posts.read", { title: post.title })}
-      accessibilityHint={t("posts.readHint")} onPress={() => onPreview(post)}
+      accessibilityHint={t("posts.readHint")} disabled={deletingId === post.id} onPress={() => onPreview(post)}
       faceStyle={styles.card} testID="post-card">
       <Text style={styles.date}>{dayTime(post.createdAt, language)}</Text>
       <Text numberOfLines={2} style={styles.title}>{post.title}</Text>
@@ -213,7 +223,8 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, 
         <Text numberOfLines={3} style={styles.reason}>{post.reason}</Text>
       </View>
       </TactilePressable>
-      <View style={styles.menuSlot}><PostActions post={post} onDeleted={onDeleted} inRow /></View>
+      <View style={styles.menuSlot}><PostActions post={post} onDelete={id => void removePost(id)}
+        deleting={deletingId === post.id} deleteBusy={deletingId !== undefined} /></View>
     </TactileListRow>)}
     {loading ? <ActivityIndicator accessibilityLabel={t("posts.loading")} color={colors.muted} /> : null}
     {moreError ? <ErrorNotice message={moreError} actionLabel={t("posts.retryMore")} onAction={() => void refresh(true)} busy={loading}
