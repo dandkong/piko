@@ -1,10 +1,9 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID, type ConversationId, type Harness, type InboxState, type LiveState } from "@earendil-works/pi-durable";
 import type { ConversationNotice } from "../../shared/conversation-notices";
-import { internalInput } from "./input-origin";
+import { isChatReplyRequest } from "./side-chat-reply";
 import { SideChatDoc } from "./side-chats";
 import type { SideChats } from "./side-chat-service";
-import { logWarn } from "../logging";
 
 type SideState = { title: string; createdAt: number; archivedAt: number | null; running: boolean; queued: boolean; latest: string | null };
 const visible = (side: SideState | undefined) => side && side.createdAt && side.archivedAt === null
@@ -18,7 +17,6 @@ export class ConversationNotices {
   private seenAnswers = new Set<string>();
   private sidesById = new Map<string, SideState>();
   private detach?: () => void;
-  private line: Promise<void> = Promise.resolve();
   constructor(private harness: Harness, private sides: SideChats) {}
   async start() {
     const sides = await this.sides.list();
@@ -49,7 +47,7 @@ export class ConversationNotices {
             archivedAt: typeof value.archivedAt === "number" ? value.archivedAt : null,
             running: old?.running ?? false, queued: old?.queued ?? false, latest: old?.latest ?? null });
         }
-        const completed: { id: ConversationId; requestId: string; answer: string }[] = [];
+        const completed: { id: ConversationId; answer: string }[] = [];
         for (const change of publication.changes) {
           if (change.type === "document" && change.kind === "change" && change.conversationId !== undefined) {
             const id = String(change.conversationId);
@@ -64,32 +62,26 @@ export class ConversationNotices {
             }
           } else if (change.type === "submission") {
             const input = change.value;
-            if (input.type !== "input" || input.status !== "done" || !input.requestId || input.answer === undefined) continue;
+            if (input.type !== "input" || input.status !== "done" || !input.requestId || !isChatReplyRequest(input.requestId) || input.answer === undefined) continue;
             const id = String(input.conversationId);
             const side = this.sidesById.get(id);
             if (input.conversationId !== ROOT_CONVERSATION_ID && (!side || side.archivedAt !== null)) continue;
             const answer = String(input.answer);
-            if (side && !input.requestId.startsWith("piko:") && (side.latest === null || BigInt(answer) > BigInt(side.latest))) {
+            if (side && (side.latest === null || BigInt(answer) > BigInt(side.latest))) {
               touch(id); side.latest = answer;
             }
-            completed.push({ id: input.conversationId, requestId: input.requestId, answer });
+            completed.push({ id: input.conversationId, answer });
           }
         }
         if ([...before].some(([id, value]) => value !== visible(this.sidesById.get(id))))
           this.publish({ type: "side-chats-changed" });
-        if (!completed.length) return;
-        // Transactions must not run inside a synchronous Durable observer.
-        this.line = this.line.then(async () => {
-          for (const input of completed) {
-            const id = String(input.id);
-            const key = `${id}:${input.answer}`;
-            if (this.seenAnswers.has(key)) continue;
-            if (await this.harness.commit(tx => internalInput(tx, input.requestId, input.id), ctx)) continue;
-            this.seenAnswers.add(key);
-            if (this.seenAnswers.size > 4096) this.seenAnswers.delete(this.seenAnswers.values().next().value!);
-            this.publish({ type: "reply-completed", conversationId: input.id === ROOT_CONVERSATION_ID ? null : id, replyId: input.answer });
-          }
-        }).catch(() => logWarn("conversation.notices.failed"));
+        for (const input of completed) {
+          const key = `${input.id}:${input.answer}`;
+          if (this.seenAnswers.has(key)) continue;
+          this.seenAnswers.add(key);
+          if (this.seenAnswers.size > 4096) this.seenAnswers.delete(this.seenAnswers.values().next().value!);
+          this.publish({ type: "reply-completed", conversationId: input.id === ROOT_CONVERSATION_ID ? null : String(input.id), replyId: input.answer });
+        }
       },
       end: () => {},
     });
@@ -102,5 +94,5 @@ export class ConversationNotices {
   private publish(notice: ConversationNotice) {
     for (const listener of this.listeners) { try { listener(notice); } catch {} }
   }
-  async close() { this.detach?.(); await this.line; this.listeners.clear(); }
+  close() { this.detach?.(); this.listeners.clear(); }
 }

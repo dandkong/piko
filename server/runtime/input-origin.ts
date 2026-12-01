@@ -1,6 +1,8 @@
 import { defineDocFamily, ROOT_CONVERSATION_ID, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import type { InputSource } from "./types";
 
+export const BACKGROUND_REPORT_REQUEST_PREFIX = "piko:subagent-report:";
+
 // Provenance and control metadata only; native submissions/tasks remain the execution authority.
 export const InputOrigin = defineDocFamily<{ registered: boolean; internal: boolean; source: InputSource; child?: ConversationId }, null>({
   kind: "piko.input-origin", version: 1, scope: "conversation", history: "latest", fork: "initial", family: true,

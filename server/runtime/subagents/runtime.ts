@@ -12,7 +12,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { BackgroundReply, InputSource } from "../types";
-import { InputOrigin, registerInput } from "../input-origin";
+import { BACKGROUND_REPORT_REQUEST_PREFIX, InputOrigin, registerInput } from "../input-origin";
 import { entriesFromTransaction, messageText } from "../pi-history";
 import { createChildAgent, type ChildAgentSpec } from "../agents/create";
 import { Recovery } from "../conversation-docs";
@@ -262,7 +262,7 @@ export function createSubagentRuntime(options: {
                 )
                 .join("");
           if (!body.trim()) return undefined;
-          const requestId = `piko:subagent-report:${task.id}`;
+          const requestId = `${BACKGROUND_REPORT_REQUEST_PREFIX}${task.id}`;
           await registerInput(
             tx,
             requestId,

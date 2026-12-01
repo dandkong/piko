@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { defineDoc, defineDocFamily, ROOT_CONVERSATION_ID, type DocumentRecord, type Harness, type Storage, type TaskRecord, type Tx } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION, type SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
+import { BACKGROUND_REPORT_REQUEST_PREFIX } from "./input-origin";
 import { PostError } from "../domain/posts";
 import { ANCHOR_KIND, REPORTER_KIND } from "./subagents/documents";
 import { SideChatError } from "./side-chats";
@@ -173,7 +174,7 @@ export class StorageMaintenance {
     // Reporter terminal means admitted, not necessarily consumed by the parent.
     for (const row of await this.database.all<{ record: string }>("SELECT record FROM submissions WHERE status IN ('queued','placed')")) {
       const input = JSON.parse(row.record) as { requestId?: string };
-      if (plan.tasks.some(id => input.requestId === `piko:subagent-report:${id}`))
+      if (plan.tasks.some(id => input.requestId === `${BACKGROUND_REPORT_REQUEST_PREFIX}${id}`))
         throw new StorageDeletionBlocked("The parent has not consumed the background report yet.");
     }
   }
