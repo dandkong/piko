@@ -9,9 +9,12 @@ export function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
     if (signal.aborted) abort(); else signal.addEventListener("abort", abort, { once: true });
   });
 }
-/** Persistent conversation observation; no input is ever posted by reconnect logic. */
-export async function observeConversation(options: { signal: AbortSignal; onEvent: (event: StreamEvent) => void; onReconnecting: (value: boolean) => void },
-  transport: { fetch: (path: string, init?: RequestInit) => Promise<Response>; wait?: typeof waitForRetry }, path = "/api/chat") {
+type StreamTransport = { fetch: (path: string, init?: RequestInit) => Promise<Response>; wait?: typeof waitForRetry };
+type StreamOptions<T> = { signal: AbortSignal; onEvent: (event: T) => void | boolean; onReconnecting?: (value: boolean) => void };
+
+/** An observer reconnects with a fresh subscription, never by replaying inputs. */
+export async function observeStream<T>(options: StreamOptions<T>, transport: StreamTransport, path: string,
+  parse: (buffer: string) => { events: T[]; remainder: string }, onMissing?: () => void) {
   let failures = 0;
   const wait = transport.wait ?? waitForRetry;
   while (!options.signal.aborted) {
@@ -22,29 +25,36 @@ export async function observeConversation(options: { signal: AbortSignal; onEven
     const touch = () => { clearTimeout(watchdog); watchdog = setTimeout(abort, 30000); };
     try {
       touch();
-      const response = await transport.fetch(`${path}/events`, { signal: controller.signal });
-      if (response.status === 404 && path.startsWith("/api/side-chats/")) { options.onEvent({ type: "deleted" }); return; }
+      const response = await transport.fetch(path, { signal: controller.signal });
+      if (response.status === 404 && onMissing) { onMissing(); return; }
       if (!response.ok) throw new HttpStreamError("无法接收对话内容。", response.status);
       if (!response.body) throw new Error("流式响应不可用。");
       reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
       while (!options.signal.aborted) {
         const chunk = await reader.read(); if (chunk.done) break; touch();
-        options.onReconnecting(false); failures = 0;
+        if (options.signal.aborted || controller.signal.aborted) break;
+        options.onReconnecting?.(false); failures = 0;
         buffer += decoder.decode(chunk.value, { stream: true });
-        const parsed = consumeSse(buffer); buffer = parsed.remainder;
-        for (const event of parsed.events) {
-          options.onEvent(event);
-          if (event.type === "deleted") return;
-        }
+        const parsed = parse(buffer); buffer = parsed.remainder;
+        for (const event of parsed.events) if (options.onEvent(event) === false) return;
       }
       if (options.signal.aborted) return;
       throw new Error("对话连接已断开。");
     } catch {
       if (options.signal.aborted) return;
-      options.onReconnecting(true);
+      options.onReconnecting?.(true);
     } finally { clearTimeout(watchdog!); controller.abort(); await reader?.cancel().catch(() => {}); options.signal.removeEventListener("abort", abort); }
     try { await wait(Math.min(10000, 500 * 2 ** Math.min(failures++, 5)), options.signal); } catch { return; }
   }
+}
+
+export function observeConversation(options: { signal: AbortSignal; onEvent: (event: StreamEvent) => void; onReconnecting: (value: boolean) => void },
+  transport: StreamTransport, path = "/api/chat") {
+  return observeStream<StreamEvent>({ ...options, onEvent: event => {
+    options.onEvent(event);
+    return event.type !== "deleted";
+  } }, transport, `${path}/events`, consumeSse,
+  path.startsWith("/api/side-chats/") ? () => options.onEvent({ type: "deleted" }) : undefined);
 }
 /** Unknown acknowledgements retry the same request; a new ID is only for a new user action. */
 export async function submitMessage(message: string, requestId: string, signal: AbortSignal,

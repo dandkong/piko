@@ -11,6 +11,7 @@ import { taskRequest } from "./tasks/http";
 import { postRequest } from "./posts/http";
 import { PostError } from "./domain/posts";
 import { chatRequest } from "./chat/http";
+import { noticesStream } from "./chat/notices-stream";
 import { sideChatRequest } from "./side-chats/http";
 import { attachmentRequest } from "./attachments/http";
 import { sentAttachmentRequest } from "./attachments/sent-http";
@@ -75,6 +76,20 @@ export function createApp({
     try {
       const authResponse = await auth.handle(request);
       if (authResponse) return finish(authResponse);
+      if (request.method === "GET" && url.pathname === "/api/conversation-events") {
+        // Initialize runtime before attaching the stream so ready follows registration.
+        let listener: ((notice: import("../shared/conversation-notices").ConversationNotice) => void) | undefined;
+        const pending: import("../shared/conversation-notices").ConversationNotice[] = [];
+        const unsubscribe = await runtime.subscribeConversationNotices(notice => {
+          if (listener) listener(notice); else pending.push(notice);
+        });
+        if (request.signal.aborted) unsubscribe();
+        return finish(noticesStream(request, callback => {
+          listener = callback;
+          queueMicrotask(() => { for (const notice of pending.splice(0)) callback(notice); });
+          return unsubscribe;
+        }));
+      }
       const response =
         (await postRequest(request, runtime, config.maxRequestBytes)) ??
         (await settingsRequest(request, runtime)) ??

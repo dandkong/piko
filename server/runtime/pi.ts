@@ -39,6 +39,7 @@ import { createWikiCurationExtension, WikiCurationDoc } from "./wiki-curation";
 import { createSessionSearchTools } from "./session-search-tools";
 import { SideChatError, requireSideChat } from "./side-chats";
 import { SideChats } from "./side-chat-service";
+import { ConversationNotices } from "./conversation-notices";
 import { openRuntime } from "./bootstrap";
 import { settingsSnapshot } from "./settings";
 import { ModelSettingsStore, SettingsValidationError } from "../settings/configuration";
@@ -63,6 +64,7 @@ class PikoRuntime {
   private storage!: Storage;
   private database!: Awaited<ReturnType<typeof openRuntime>>["database"];
   sideChats!: SideChats;
+  notices!: ConversationNotices;
   private harness!: Harness;
   private config!: WorkspaceModelConfig;
   private applicationSettings!: ApplicationSettings;
@@ -182,6 +184,8 @@ class PikoRuntime {
       () => this.main.native.agent(ctx),
     );
     try {
+      this.notices = new ConversationNotices(harness, this.sideChats);
+      await this.notices.start();
       this.main = await this.session();
       this.posts = new PostsService(harness, posts.task, background, opened.maintenance, () => this.main.refreshObservation());
       this.tasks = new DurableAssistantTasks(
@@ -374,6 +378,7 @@ class PikoRuntime {
         await this.retention?.close();
         await this.posts?.close();
         await this.sideChats?.close();
+        await this.notices?.close();
         await this.tasks?.close();
         await Promise.allSettled(
           [...this.sessions.values()].map(async (value) =>
@@ -417,6 +422,7 @@ export function createPiRuntime(
     return id === undefined ? runtime.session() : runtime.sideSession(id);
   };
   return {
+    subscribeConversationNotices: async listener => (await get()).notices.subscribe(listener),
     tasks: async () => (await get()).tasksService(),
     posts: async () => (await get()).postsService(),
     subagents: async () => (await get()).subagentsService(),

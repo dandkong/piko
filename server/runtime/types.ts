@@ -96,5 +96,6 @@ export interface SideChatsRuntime {
 /** The application composition root owns one runtime and its lifecycle. */
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime {
+  subscribeConversationNotices(listener: (notice: import("../../shared/conversation-notices").ConversationNotice) => void): Promise<() => void>;
   dispose(): Promise<void>;
 }

@@ -4,6 +4,7 @@ import { FloatingPanel } from "../../components/FloatingPanel";
 import { useTheme } from "../../theme";
 import { AppearanceSection } from "./AppearanceSection";
 import { LanguageSection } from "./LanguageSection";
+import { ReplySoundSection } from "./ReplySoundSection";
 import { useLanguage, useTranslation } from "../../i18n";
 import { useLogout } from "../../api/AuthGate";
 import { TextButton } from "../../components/TextButton";
@@ -117,6 +118,7 @@ export function SettingsSheet({ open, onClose, onToast }: {
     {open ? <View style={{ gap: 16 }}>
     <LanguageSection />
     <AppearanceSection />
+    <ReplySoundSection />
     {loading && !data ? (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 12 }}>
         <ActivityIndicator accessibilityLabel={t("settings.loadingModels")} color={colors.muted} size="small" />

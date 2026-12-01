@@ -4,7 +4,11 @@ Durable 原生状态是事实来源。`ConversationView` 将原始 entries 和�
 
 ## 客户端协议
 
-SSE 只提供 `snapshot`、`message`、`activity`、`error`、`deleted`；契约定义在 `shared/chat.ts`。每次连接先读取最近快照再观察实时变化，不保存永久事件日志或补放游标。重连不重新提交输入；聊天历史从原始 entries 分页读取，不能用压缩后的模型上下文代替。
+当前会话的 SSE 提供 `snapshot`、`message`、`activity`、`run-end`、`error`、`deleted`；契约定义在 `shared/chat.ts`。每次连接先读取最近快照再观察实时变化，不保存永久事件日志或补放游标。重连不重新提交输入；聊天历史从原始 entries 分页读取，不能用压缩后的模型上下文代替。
+
+## 应用级通知
+
+登录后，Web 和 App 通过 `/api/conversation-events` 订阅主聊、旁聊的成功回复和旁聊列表变化，无需打开对应会话或轮询侧栏。每次建立连接后读取旁聊列表，恢复运行和未读状态。通知不保存也不重放：只为实时收到的成功回复播放提示音，重连补到的历史不响。这不是系统推送，应用被挂起或关闭时不保证提醒。
 
 ## 实时活动
 

@@ -4,6 +4,7 @@ import { MainScreen } from "./src/features/shell/MainScreen";
 import { ThemeProvider, useTheme } from "./src/theme";
 import { LanguageProvider } from "./src/i18n";
 import { AudioPlaybackProvider } from "./src/features/chat/AudioPlayback";
+import { ReplySoundProvider } from "./src/features/chat/reply-sound";
 import { AuthGate } from "./src/api/AuthGate";
 
 export default function App() {
@@ -21,7 +22,7 @@ function ThemedApp() {
   return (
     <SafeAreaProvider>
       <StatusBar style={mode === "dark" ? "light" : "dark"} />
-      <AuthGate><AudioPlaybackProvider><MainScreen /></AudioPlaybackProvider></AuthGate>
+      <AuthGate><AudioPlaybackProvider><ReplySoundProvider><MainScreen /></ReplySoundProvider></AudioPlaybackProvider></AuthGate>
     </SafeAreaProvider>
   );
 }

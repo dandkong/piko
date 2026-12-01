@@ -10,7 +10,6 @@ import { errorMessage } from "../../api/errors";
 import { createUuidV4 } from "../../utils/uuid";
 import { useTranslation } from "../../i18n";
 
-const SIDEBAR_REFRESH_MS = 5000;
 type SeenReplies = Record<string, string>;
 
 function inForeground() {
@@ -29,7 +28,7 @@ async function request<T>(path: string, value?: unknown, method = value === unde
     if (response.status === 204) return undefined as T;
     return readJson<T>(response);
 }
-export function useSideChats(open: boolean) {
+export function useSideChats() {
   const { t } = useTranslation();
   const [items, setItems] = useState<SideChat[]>([]);
   const [error, setError] = useState("");
@@ -38,6 +37,8 @@ export function useSideChats(open: boolean) {
   const locked = useRef(false);
   const version = useRef(0);
   const mounted = useRef(true);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const liveBeforeBaseline = useRef(new Map<string, string>());
   const creation = useRef<string | undefined>(undefined);
   const [foreground, setForeground] = useState(inForeground);
   const [seen, setSeen] = useState<SeenReplies | null>();
@@ -70,12 +71,18 @@ export function useSideChats(open: boolean) {
   const [hasReplyProjection, setHasReplyProjection] = useState(false);
   useEffect(() => {
     if (seen !== null || !hasReplyProjection) return;
-    saveSeen(Object.fromEntries(items.flatMap(item => item.latestReplyId ? [[item.id, item.latestReplyId]] : [])));
+    saveSeen(Object.fromEntries(items.flatMap(item => {
+      const live = liveBeforeBaseline.current.get(item.id);
+      return item.latestReplyId && (!live || BigInt(item.latestReplyId) < BigInt(live)) ? [[item.id, item.latestReplyId]] : [];
+    })));
+    liveBeforeBaseline.current.clear();
   }, [hasReplyProjection, items, saveSeen, seen]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      clearTimeout(refreshTimer.current);
+      refreshTimer.current = undefined;
       version.current++;
     };
   }, []);
@@ -108,17 +115,20 @@ export function useSideChats(open: boolean) {
     const listener = AppState.addEventListener("change", update);
     return () => listener.remove();
   }, []);
-  useEffect(() => {
-    if (!open || !foreground) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (!locked.current) await refresh(true);
-      if (active) timer = setTimeout(poll, SIDEBAR_REFRESH_MS);
-    };
-    void poll();
-    return () => { active = false; clearTimeout(timer); };
-  }, [open, foreground, refresh]);
+  const sync = useCallback(() => {
+    if (refreshTimer.current !== undefined) return;
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = undefined;
+      if (mounted.current && !locked.current) void refresh(true);
+    }, 60);
+  }, [refresh]);
+  const noteReply = useCallback((id: string, replyId: string) => {
+    if (!seenRef.current) liveBeforeBaseline.current.set(id, replyId);
+    ++version.current;
+    setItems(current => current.map(item => item.id === id &&
+      (!item.latestReplyId || BigInt(item.latestReplyId) < BigInt(replyId)) ? { ...item, latestReplyId: replyId } : item));
+    sync();
+  }, [sync]);
   const mutate = async <T extends SideChat | { deletedId: string }>(operation: () => Promise<T>): Promise<T | undefined> => {
     if (locked.current) return;
     locked.current = true;
@@ -146,7 +156,7 @@ export function useSideChats(open: boolean) {
       return value;
     } finally {
       locked.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) { setBusy(false); sync(); }
     }
   };
   const generateTitle = useCallback(async (id: string, requestIds?: readonly string[], onlyIfEmpty = false) => {
@@ -165,9 +175,10 @@ export function useSideChats(open: boolean) {
       version.current++;
       setLoading(false);
       setItems(current => current.map(item => item.id === result.id ? { ...item, title: result.title } : item));
+      sync();
     }
     return result;
-  }, []);
+  }, [sync]);
   return {
     items,
     foreground,
@@ -178,6 +189,8 @@ export function useSideChats(open: boolean) {
     loading,
     error,
     refresh,
+    sync,
+    noteReply,
     create: () =>
       mutate(async () => {
         const requestId = creation.current ?? createUuidV4();

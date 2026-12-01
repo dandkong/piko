@@ -7,6 +7,8 @@ import { ChatTab, MESSAGE_GAP } from "../chat/ChatTab";
 import { AttachmentPreviewPanel } from "../chat/AttachmentPreviewPanel";
 import type { MessageAttachment } from "../../../../../shared/chat";
 import { useSideChats } from "../chat/side-chats";
+import { useConversationNotices } from "../chat/useConversationNotices";
+import { useReplySound } from "../chat/reply-sound";
 import { ArtifactsTab } from "../artifacts/ArtifactsScreen";
 import { ArtifactPreviewPanel } from "../artifacts/ArtifactPreviewPanel";
 import type { ArtifactEntry } from "../../../../../shared/artifacts";
@@ -53,7 +55,14 @@ export function MainScreen() {
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === "web" && width >= WEB_SIDEBAR_BREAKPOINT;
   const drawerOpen = !desktop && menuOpen;
-  const sides = useSideChats(desktop || drawerOpen);
+  const sides = useSideChats();
+  const { playReplySound } = useReplySound();
+  useConversationNotices(notice => {
+    if (notice.type === "reply-completed") {
+      if (notice.conversationId !== null) sides.noteReply(notice.conversationId, notice.replyId);
+      playReplySound();
+    } else sides.sync();
+  });
   useEffect(() => {
     if (desktop) setMenuOpen(false);
   }, [desktop]);
