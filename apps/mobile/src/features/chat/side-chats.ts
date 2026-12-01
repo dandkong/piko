@@ -159,6 +159,17 @@ export function useSideChats() {
       if (mounted.current) { setBusy(false); sync(); }
     }
   };
+  const applyTitle = useCallback((result: SideChat) => {
+    if (!mounted.current) return;
+    // Invalidate list reads started before the title was saved.
+    version.current++;
+    setLoading(false);
+    setItems(current => current.map(item => item.id === result.id ? { ...item, title: result.title } : item));
+    sync();
+  }, [sync]);
+  const rename = useCallback(async (id: string, title: string) => {
+    applyTitle(await request<SideChat>(`/api/side-chats/${encodeURIComponent(id)}`, { title }, "PATCH"));
+  }, [applyTitle]);
   const generateTitle = useCallback(async (id: string, requestIds?: readonly string[], onlyIfEmpty = false) => {
     const input: GenerateSideChatTitle = {
       ...(requestIds?.length ? { requestIds: [...requestIds] } : {}),
@@ -170,15 +181,9 @@ export function useSideChats() {
       "POST",
       60000,
     );
-    if (mounted.current) {
-      // Invalidate older list reads so a stale refresh cannot revert the generated title.
-      version.current++;
-      setLoading(false);
-      setItems(current => current.map(item => item.id === result.id ? { ...item, title: result.title } : item));
-      sync();
-    }
+    applyTitle(result);
     return result;
-  }, [sync]);
+  }, [applyTitle]);
   return {
     items,
     foreground,
@@ -203,6 +208,7 @@ export function useSideChats() {
       await request<void>(`/api/side-chats/${encodeURIComponent(id)}`, undefined, "DELETE", 120000);
       return { deletedId: id };
     }),
+    rename,
     generateTitle,
   };
 }

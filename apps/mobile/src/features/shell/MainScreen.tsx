@@ -168,6 +168,7 @@ export function MainScreen() {
         if (value) selectChat(value.id);
       } catch (cause) { showToast(errorMessage(cause, t("side.createUnconfirmed"), t)); }
     },
+    onRenameSideChat: sides.rename,
     onGenerateSideChatTitle: generateSideChatTitle,
     onDeleteSideChat: removeChat,
     onOpenSettings: () => setSettingsOpen(true),

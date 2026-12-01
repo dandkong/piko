@@ -1,9 +1,10 @@
-import { Trash2, MoreVertical, RefreshCw } from "lucide-react-native";
+import { Trash2, MoreVertical, Pencil, RefreshCw } from "lucide-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { Modal, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { DEFAULT_SIDE_CHAT_TITLE, type SideChat } from "../../../../../shared/side-chats";
+import { DEFAULT_SIDE_CHAT_TITLE, SIDE_CHAT_TITLE_LIMIT, type SideChat } from "../../../../../shared/side-chats";
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
+import { TextInputDialogContent } from "../../components/TextInputDialog";
 import { AnchoredMenuContent } from "../../components/AnchoredMenu";
 import { rowMenuStatus, rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { TactilePressable } from "../../components/TactilePressable";
@@ -16,16 +17,18 @@ export type SideChatActions = {
   sideChats?: SideChat[]; unreadSideChatIds?: ReadonlySet<string>; activeSideChatId?: string; deletingSideChatId?: string; sideChatBusy?: boolean; sideChatLoading?: boolean; sideChatError?: string;
   onRefreshSideChats?: () => void; onSelectSideChat?: (id: string) => void;
   onCreateSideChat?: () => Promise<void>;
+  onRenameSideChat?: (id: string, title: string) => Promise<void>;
   onGenerateSideChatTitle?: (id: string) => Promise<boolean>;
   onDeleteSideChat?: (id: string) => Promise<void>;
 };
 export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChatId, deletingSideChatId, sideChatBusy, sideChatLoading, sideChatError,
-  onRefreshSideChats, onSelectSideChat, onGenerateSideChatTitle, onDeleteSideChat }: SideChatActions) {
+  onRefreshSideChats, onSelectSideChat, onRenameSideChat, onGenerateSideChatTitle, onDeleteSideChat }: SideChatActions) {
   const { colors } = useTheme();
   const { t } = useTranslation();
   const styles = useThemeStyles(createStyles);
   const [menu, setMenu] = useState<{ chat: SideChat; left: number; top: number }>();
   const [deleting, setDeleting] = useState<SideChat>();
+  const [rename, setRename] = useState<{ id: string; title: string; busy?: boolean; error?: string }>();
   const anchors = useRef(new Map<string, ComponentRef<typeof View>>());
   const { width, height } = useWindowDimensions();
   const visible = sideChats;
@@ -37,14 +40,24 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
     { capture: true },
   );
   useEffect(() => { setMenu(undefined); }, [width, height]);
-  const dismiss = () => { setMenu(undefined); setDeleting(undefined); };
+  const dismiss = () => { setMenu(undefined); setDeleting(undefined); setRename(undefined); };
+  const saveTitle = async () => {
+    if (!rename || rename.busy || !rename.title.trim() || !onRenameSideChat) return;
+    setRename({ ...rename, busy: true, error: undefined });
+    try {
+      await onRenameSideChat(rename.id, rename.title.trim());
+      setRename(undefined);
+    } catch {
+      setRename({ ...rename, busy: false, error: t("side.renameFailed") });
+    }
+  };
   const remove = () => {
     if (!deleting || sideChatBusy || !onDeleteSideChat) return;
     setDeleting(undefined);
     void onDeleteSideChat(deleting.id);
   };
   const openMenu = (chat: SideChat) => anchors.current.get(chat.id)?.measureInWindow((x, y, w, h) => {
-    setMenu({ chat, left: Math.max(10, Math.min(width - 186, x + w - 176)), top: Math.max(10, Math.min(height - 126, y + h + 4)) });
+    setMenu({ chat, left: Math.max(10, Math.min(width - 186, x + w - 176)), top: Math.max(10, Math.min(height - 132, y + h + 4)) });
   });
   return <View style={styles.list}>
     {sideChatError ? <ErrorNotice message={sideChatError} actionLabel={t("side.reload")} onAction={onRefreshSideChats}
@@ -77,8 +90,19 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
         </View>
       </TactileListRow>;
     })}
-    <Modal transparent visible={!!menu || !!deleting} animationType="fade" onRequestClose={() => { if (!deleting) dismiss(); }}>
-      {deleting ? <ConfirmationDialogContent
+    <Modal transparent visible={!!menu || !!deleting || !!rename} animationType="fade" onRequestClose={() => { if (!deleting && !rename?.busy) dismiss(); }}>
+      {rename ? <TextInputDialogContent
+        title={t("side.rename")}
+        value={rename.title}
+        onChangeText={title => setRename({ ...rename, title, error: undefined })}
+        onConfirm={() => void saveTitle()}
+        onCancel={dismiss}
+        busy={rename.busy}
+        error={rename.error}
+        placeholder={DEFAULT_SIDE_CHAT_TITLE}
+        maxLength={SIDE_CHAT_TITLE_LIMIT}
+        testID="side-chat-rename-dialog"
+      /> : deleting ? <ConfirmationDialogContent
         title={t("tasks.deleteTitle", { title: deleting.title.trim() || DEFAULT_SIDE_CHAT_TITLE })}
         message={t("side.deleteMessage")}
         onCancel={dismiss}
@@ -93,6 +117,14 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
         onClose={dismiss}
         testID="side-chat-menu"
         actions={[
+          {
+            id: "rename",
+            label: t("side.rename"),
+            accessibilityLabel: t("side.rename"),
+            icon: <Pencil size={18} strokeWidth={1.8} color={colors.text} />,
+            disabled: !onRenameSideChat,
+            onPress: () => { setRename({ id: menu.chat.id, title: menu.chat.title }); setMenu(undefined); },
+          },
           {
             id: "generate-title",
             label: t("side.generateTitle"),

@@ -41,6 +41,12 @@ export async function sideChatRequest(
       await forget?.(id);
       return new Response(null, { status: 204 });
     }
+    if (request.method === "PATCH" && url.pathname !== "/api/side-chats") {
+      const input = await readObjectBody(request, 8000);
+      if (typeof input.title !== "string" || Object.keys(input).some(key => key !== "title"))
+        return json({ error: "A title is required." }, 422);
+      return json(await runtime.sideChats.rename(url.pathname.split("/").at(-1)!, input.title));
+    }
     if (request.method !== "POST") return json({ error: "Not found." }, 404);
     const input = await readObjectBody(request, 8000);
     if (url.pathname === "/api/side-chats") {

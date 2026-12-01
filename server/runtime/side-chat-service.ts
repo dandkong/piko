@@ -95,6 +95,16 @@ export class SideChats {
     logInfo("side_chat.create.completed", { conversationId: created.id });
     return created;
   }
+  async rename(value: string, input: string): Promise<SideChat> {
+    const title = input.replace(/\s+/g, " ").trim();
+    if (!title || title.length > SIDE_CHAT_TITLE_LIMIT)
+      throw new SideChatError("Invalid side chat title.", 422);
+    return this.harness.commit(async tx => {
+      const { id, metadata } = await requireSideChat(tx, value);
+      metadata.title = title;
+      return { id: String(id), title, createdAt: metadata.createdAt };
+    }, ctx);
+  }
   generateTitle(value: string, requestIds?: readonly string[], signal?: AbortSignal, onlyIfEmpty = false): Promise<SideChat> {
     const previous = this.titleGenerations.get(value);
     const generation = (previous?.catch(() => undefined) ?? Promise.resolve()).then(

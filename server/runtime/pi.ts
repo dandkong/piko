@@ -430,6 +430,7 @@ export function createPiRuntime(
     sideChats: {
       list: async () => (await get()).sideChats.list(),
       create: async requestId => (await get()).sideChats.create(requestId),
+      rename: async (id, title) => (await get()).sideChats.rename(id, title),
       generateTitle: async (id, requestIds, signal, onlyIfEmpty) =>
         (await get()).sideChats.generateTitle(id, requestIds, signal, onlyIfEmpty),
       remove: async id => (await get()).sideChats.remove(id),

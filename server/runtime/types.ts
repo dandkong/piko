@@ -89,6 +89,7 @@ export interface SideChatsRuntime {
   sideChats: {
     list(): Promise<SideChat[]>;
     create(requestId: string): Promise<SideChat>;
+    rename(id: string, title: string): Promise<SideChat>;
     generateTitle(id: string, requestIds?: readonly string[], signal?: AbortSignal, onlyIfEmpty?: boolean): Promise<SideChat>;
     remove(id: string): Promise<void>;
   };
