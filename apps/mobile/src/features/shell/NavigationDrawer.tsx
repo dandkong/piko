@@ -89,7 +89,6 @@ function NavigationPanel({
         style={styles.scroll}
         testID={docked ? "desktop-sidebar-scroll" : undefined}
       >
-        <Text style={styles.sectionLabel}>{t("navigation.tabs")}</Text>
         <View style={styles.tabList}>
           {navigation.map(({ label, title, icon: Icon, hint }) => {
             const active =
@@ -123,7 +122,6 @@ function NavigationPanel({
 
         <View style={styles.divider} />
 
-        <Text style={styles.sectionLabel}>{t("navigation.sideChats")}</Text>
         <SideChatList {...sideChatActions} />
       </ScrollView>
 
@@ -188,14 +186,6 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   scrollContent: {
     paddingHorizontal: 12,
     paddingBottom: 16,
-  },
-  sectionLabel: {
-    paddingHorizontal: 10,
-    marginBottom: 8,
-    fontSize: 12,
-    fontWeight: "500",
-    letterSpacing: 0.2,
-    color: colors.muted,
   },
   tabList: {
     gap: 2,
