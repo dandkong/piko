@@ -35,7 +35,7 @@ export async function openRuntime(
   config: WorkspaceModelConfig,
   registry: Registry,
 ) {
-  const { storage, persisted, maintenance } = await openRuntimeStorage(runtimePaths(paths.home).sessions);
+  const { storage, database, persisted, maintenance } = await openRuntimeStorage(runtimePaths(paths.home).sessions);
   let harness: Harness;
   try {
     harness = await Harness.open(
@@ -160,7 +160,7 @@ export async function openRuntime(
       interruptedConversationCount: interrupted.length,
       interruptedChildCount: recovery.interruptedChildren.length,
     });
-    return { storage, harness, maintenance };
+    return { storage, database, harness, maintenance };
   } catch (error) {
     await harness.close(ctx);
     throw error;

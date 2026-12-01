@@ -61,6 +61,7 @@ import { readMcpConfig } from "../tools/mcp/config";
 /** One owner for storage, scheduler and root-only services; per-chat controllers never close it. */
 class PikoRuntime {
   private storage!: Storage;
+  private database!: Awaited<ReturnType<typeof openRuntime>>["database"];
   sideChats!: SideChats;
   private harness!: Harness;
   private config!: WorkspaceModelConfig;
@@ -165,11 +166,13 @@ class PikoRuntime {
       throw error;
     }
     this.storage = opened.storage;
+    this.database = opened.database;
     const harness = (this.harness = opened.harness);
     this.sideChats = new SideChats(
       harness,
       this.paths.workspace,
       opened.maintenance,
+      this.database,
       config.models,
       (id) => this.session(id),
       async id => {
@@ -228,6 +231,7 @@ class PikoRuntime {
           this.paths,
           this.harness,
           this.storage,
+          this.database,
           conversation,
           this.config,
           this.searchConfigured,

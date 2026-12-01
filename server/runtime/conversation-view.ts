@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { WatchCall } from "@earendil-works/chord/watch";
 import {
   InboxDoc,
+  ROOT_CONVERSATION_ID,
   LiveDoc,
   type Conversation,
   type ConversationView as DurableConversationView,
@@ -35,6 +36,7 @@ import {
   readPiInputs,
 } from "./pi-history";
 import { PiMessageEvents } from "./pi-events";
+import { latestSideChatReply } from "./side-chat-reply";
 import { internalInput } from "./input-origin";
 import type { WorkspaceModelConfig } from "./model-config";
 import { Recovery } from "./conversation-docs";
@@ -94,6 +96,7 @@ export class ConversationView {
   constructor(
     private readonly harness: Harness,
     private readonly storage: Storage,
+    private readonly database: import("@earendil-works/pi-durable/storage/sqlite").SqliteDatabase,
     private readonly conversation: Conversation,
     private readonly config: WorkspaceModelConfig,
     private readonly publish: (event: SessionEvent) => void,
@@ -677,6 +680,8 @@ export class ConversationView {
         ),
         queued,
         latest,
+        latestReplyId: this.conversation.id === ROOT_CONVERSATION_ID ? undefined
+          : await latestSideChatReply(this.database, this.conversation.id),
         interruption: recovery.interruption,
         nativeCompactions: (live.compactions ?? []).map((item) => ({
           taskId: item.taskId,
@@ -708,6 +713,7 @@ export class ConversationView {
         : state.activity,
       compactions: this.compactions.snapshot(state.nativeCompactions),
       previousIds: Object.fromEntries(this.previousIds),
+      ...(state.latestReplyId !== undefined && { latestReplyId: state.latestReplyId }),
       ...(state.latest && { latest: submissionReceipt(state.latest) }),
       ...(state.interruption && { interruption: state.interruption }),
       ...(usage && { usage }),

@@ -2,6 +2,8 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   configure,
+  InboxDoc,
+  LiveDoc,
   type Agent,
   type Harness,
   type ConversationId,
@@ -23,6 +25,8 @@ import {
   sideChats,
   SIDE_CHAT_INSTRUCTIONS,
 } from "./side-chats";
+import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
+import { latestSideChatReply } from "./side-chat-reply";
 import { logInfo } from "../logging";
 
 const SIDE_CHAT_TITLE_SOURCE_MAX_CHARS = 500;
@@ -35,6 +39,7 @@ export class SideChats {
     private readonly harness: Harness,
     private readonly workspace: string,
     private readonly maintenance: StorageMaintenance,
+    private readonly database: SqliteDatabase,
     private readonly models: Models,
     private readonly session: (
       id: ConversationId,
@@ -46,9 +51,20 @@ export class SideChats {
     private readonly rootAgent: () => Promise<Agent>,
   ) {}
   async list() {
-    return this.harness.commit(async tx => (await sideChats(tx))
-      .filter(chat => chat.archivedAt === null)
-      .map(({ id, title, createdAt }) => ({ id, title, createdAt })), ctx);
+    return this.harness.commit(async tx => {
+      const items: SideChat[] = [];
+      for (const { id, title, createdAt, archivedAt } of await sideChats(tx)) {
+        if (archivedAt !== null) continue;
+        const conversationId = Number(id) as ConversationId;
+        const live = await tx.doc(LiveDoc, conversationId);
+        const inbox = await tx.doc(InboxDoc, conversationId);
+        items.push({ id, title, createdAt,
+          busy: !!live.run || inbox.items.some(item => item.mode !== "write"),
+          latestReplyId: await latestSideChatReply(this.database, conversationId),
+        });
+      }
+      return items;
+    }, ctx);
   }
   async create(requestId: string): Promise<SideChat> {
     const rootAgent = await this.rootAgent();

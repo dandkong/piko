@@ -46,6 +46,7 @@ export class DurableChatSession implements ChatSession {
     readonly paths: WorkspacePaths,
     private readonly harness: Harness,
     storage: Storage,
+    database: import("@earendil-works/pi-durable/storage/sqlite").SqliteDatabase,
     private readonly conversation: Conversation,
     private readonly config: WorkspaceModelConfig,
     private readonly searchConfigured: boolean,
@@ -62,6 +63,7 @@ export class DurableChatSession implements ChatSession {
     this.view = new ConversationView(
       harness,
       storage,
+      database,
       conversation,
       config,
       (event) => this.emit(event),
