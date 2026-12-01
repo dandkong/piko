@@ -26,3 +26,13 @@ export function filePreviewKind(name: string): FilePreviewKind | null {
   if (markdownExtensions.has(extension)) return "markdown";
   return textExtensions.has(extension) ? "text" : null;
 }
+
+/** Raster formats shared by attachment and artifact image previews. */
+export function imagePreviewMime(name: string): string | null {
+  const dot = name.lastIndexOf(".");
+  const extension = dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+  if (extension === "png") return "image/png";
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  if (extension === "webp") return "image/webp";
+  return null;
+}

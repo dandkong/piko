@@ -1,3 +1,4 @@
+import { imagePreviewMime } from "../../shared/file-preview";
 import { AttachmentStore, detectExtension, safeAttachmentName } from "./store";
 import { audioPreviewResponse } from "./audio-preview";
 import { attachmentTextPreview } from "./text-preview";
@@ -13,6 +14,13 @@ export async function sentAttachmentRequest(request: Request, store: AttachmentS
   const name = safeAttachmentName(url.searchParams.get("name") ?? undefined) ?? "attachment";
   const encoded = encodeURIComponent(name).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   if (url.searchParams.get("play") === "1") return audioPreviewResponse(request, bytes, detectExtension(name));
+  if (url.searchParams.get("image") === "1") {
+    const mime = imagePreviewMime(name);
+    if (!mime) return json({ error: "This file type cannot be previewed as an image." }, 415);
+    return new Response(request.method === "HEAD" ? null : new Uint8Array(bytes).buffer, { headers: {
+      "Content-Type": mime, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox" } });
+  }
   if (url.searchParams.get("preview") === "1") return attachmentTextPreview(name, bytes);
   return new Response(request.method === "HEAD" ? null : new Uint8Array(bytes).buffer, { headers: {
     "Content-Type": "application/octet-stream",

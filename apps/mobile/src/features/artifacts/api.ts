@@ -1,4 +1,4 @@
-import type { ArtifactDeletion, ArtifactDirectory, ArtifactTextPreview } from "../../../../../shared/artifacts";
+import type { ArtifactDeletion, ArtifactDirectory } from "../../../../../shared/artifacts";
 import { API_URL, apiFetch, readJson } from "../../api/client";
 
 function pathQuery(path: string) {
@@ -7,10 +7,6 @@ function pathQuery(path: string) {
 
 export async function loadArtifacts(path: string, signal?: AbortSignal): Promise<ArtifactDirectory> {
   return readJson<ArtifactDirectory>(await apiFetch(`/api/artifacts${path ? pathQuery(path) : ""}`, { signal }));
-}
-
-export async function loadArtifactPreview(path: string, signal?: AbortSignal): Promise<ArtifactTextPreview> {
-  return readJson<ArtifactTextPreview>(await apiFetch(`/api/artifacts/content${pathQuery(path)}`, { signal }));
 }
 
 export async function deleteArtifact(path: string): Promise<ArtifactDeletion> {

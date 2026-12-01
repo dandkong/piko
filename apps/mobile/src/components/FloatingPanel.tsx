@@ -33,6 +33,7 @@ export function FloatingPanel({
   testID,
   showScrollbar = false,
   scrollTestID,
+  fixedContent = false,
 }: {
   open: boolean;
   title?: string;
@@ -48,6 +49,8 @@ export function FloatingPanel({
   /** Show the platform scrollbar for long panel content. */
   showScrollbar?: boolean;
   scrollTestID?: string;
+  /** Use the available panel space without a scroll view. */
+  fixedContent?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
@@ -109,7 +112,7 @@ export function FloatingPanel({
               </IconButton>
             </View>
           </View>
-          <AppScrollView
+          {fixedContent ? <View style={styles.scroll}>{children}</View> : <AppScrollView
             style={styles.scroll}
             key={contentKey}
             testID={scrollTestID}
@@ -117,7 +120,7 @@ export function FloatingPanel({
             showScrollbar={showScrollbar}
           >
             {children}
-          </AppScrollView>
+          </AppScrollView>}
           {footer ? <View style={styles.footer}>{footer}</View> : null}
         </>}
       </Animated.View>

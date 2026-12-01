@@ -1,3 +1,4 @@
+import { imagePreviewMime } from "../../../../../shared/file-preview";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -261,7 +262,7 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
           <TactilePressable
             accessibilityRole="button"
             accessibilityLabel={t(entry.kind === "directory" ? "artifacts.openFolder" : "artifacts.viewFile", { name: entry.name })}
-            accessibilityHint={t(entry.kind === "directory" ? "artifacts.enter" : entry.preview ? "artifacts.preview" : "artifacts.info")}
+            accessibilityHint={t(entry.kind === "directory" ? "artifacts.enter" : (entry.preview || imagePreviewMime(entry.name)) ? "artifacts.preview" : "artifacts.info")}
             disabled={deletingPath === entry.path}
             onPress={() => openEntry(entry)}
             scaleTo={1}
