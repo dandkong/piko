@@ -45,6 +45,7 @@ const identityLayout = {
   gap: 4,
   capsulePadding: 6,
   capsuleBorder: 1,
+  statusGap: 1,
 };
 
 export function AppShell({
@@ -230,18 +231,20 @@ function AgentHeader({
       )}
       <View pointerEvents="none" style={styles.identity}>
         <Mascot size={identityLayout.mascotSize} />
-        <View testID="chat-identity-capsule" style={styles.identityCapsule}>
-          <Text style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>Piko</Text>
-          {/* Keep one line in the header so status updates never change the list inset. */}
-          <Text
-            testID="chat-activity-status"
-            numberOfLines={1}
-            aria-hidden={!status}
-            accessibilityLiveRegion="polite"
-            style={styles.status}
-          >
-            {status || "\u00a0"}
-          </Text>
+        <View style={styles.identitySlot}>
+          <View testID="chat-identity-capsule" style={styles.identityCapsule}>
+            <Text style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>Piko</Text>
+            {!!status && <Text
+              testID="chat-activity-status"
+              numberOfLines={1}
+              accessibilityLiveRegion="polite"
+              style={styles.status}
+            >
+              {status}
+            </Text>}
+          </View>
+          {/* Reserve the extra line outside the pill so the idle pill stays compact. */}
+          {!status && <Text aria-hidden numberOfLines={1} style={styles.status}>{"\u00a0"}</Text>}
         </View>
       </View>
     </View>
@@ -395,12 +398,17 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     gap: identityLayout.gap,
     paddingTop: identityLayout.paddingTop,
   },
+  identitySlot: {
+    alignItems: "center",
+    maxWidth: "100%",
+    gap: identityLayout.statusGap,
+  },
   identityCapsule: {
     alignItems: "center",
     maxWidth: "100%",
     paddingHorizontal: 14,
     paddingVertical: identityLayout.capsulePadding,
-    gap: 1,
+    gap: identityLayout.statusGap,
     borderRadius: radii.pill,
     backgroundColor: colors.card,
     borderWidth: identityLayout.capsuleBorder,
