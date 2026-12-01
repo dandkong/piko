@@ -21,11 +21,13 @@ const dayTime = (value: number, locale: string) => new Date(value).toLocaleStrin
 });
 
 /** Private posts use the same card surface and reader as the rest of the app. */
-export function PostsScreen({ topInset, bottomInset, onPreview, onToast, revision, onDeleted }: {
+type PostsScreenProps = {
   topInset: number; bottomInset: number; onPreview: (post: PostSummary) => void;
   revision: number; onDeleted: (id: string) => void;
   onToast: (message: string, tone?: FeedbackTone) => void;
-}) {
+};
+
+export function PostsTab({ topInset, bottomInset, onPreview, onToast, revision, onDeleted, visible, deletedPostId }: PostsScreenProps & { visible: boolean; deletedPostId?: string }) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const translateRef = useRef(t);
@@ -43,12 +45,18 @@ export function PostsScreen({ topInset, bottomInset, onPreview, onToast, revisio
   const generationRequest = useRef<AbortController | undefined>(undefined);
   const [generating, setGenerating] = useState(false);
   const moreBefore = useRef<string | undefined>(undefined);
-  const refresh = useCallback(async (more = false) => {
-    if (more && request.current) return;
+  const pageDepth = useRef(0);
+  const lastPostId = useRef<string | undefined>(undefined);
+  const hasCache = useRef(false);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const refresh = useCallback(async (more = false, silent = false) => {
+    if (!visibleRef.current) return;
+    if (more && (request.current || !moreBefore.current)) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true);
+    setLoading(!silent || !hasCache.current);
     if (more) setMoreError(""); else { setError(""); setMoreError(""); }
     try {
       if (!more && activeGeneration.current) {
@@ -65,10 +73,42 @@ export function PostsScreen({ topInset, bottomInset, onPreview, onToast, revisio
           if (!controller.signal.aborted) setGenerationNotice({ tone: "error", message: errorMessage(cause, translateRef.current("posts.checkFailed"), translateRef.current) });
         }
       }
-      const result = await loadPosts(more ? moreBefore.current : undefined, controller.signal);
-      if (controller.signal.aborted) return;
-      setPosts(current => more ? [...current, ...result.posts.filter(post => !current.some(item => item.id === post.id))] : result.posts);
-      setBefore(result.nextBefore); moreBefore.current = result.nextBefore;
+      // Re-chain fresh cursors: replaying old cursors can skip items shifted by new posts.
+      // Try to retain the old last item too, with a bounded number of extra pages in
+      // case it was deleted or the feed changed dramatically.
+      const targetDepth = more ? 1 : Math.max(1, pageDepth.current);
+      const boundary = more ? undefined : lastPostId.current;
+      const maxDepth = more ? 1 : targetDepth + (boundary ? 5 : 0);
+      let cursor = more ? moreBefore.current : undefined;
+      const requested = new Set<string | undefined>();
+      const results = [];
+      let boundaryFound = !boundary;
+      while (results.length < maxDepth && !requested.has(cursor)) {
+        requested.add(cursor);
+        const result = await loadPosts(cursor, controller.signal);
+        if (controller.signal.aborted) return;
+        results.push(result);
+        if (boundary && result.posts.some(post => post.id === boundary)) boundaryFound = true;
+        cursor = result.nextBefore;
+        if (!cursor || (results.length >= targetDepth && boundaryFound)) break;
+      }
+      const seen = new Set<string>();
+      const refreshed = results.flatMap(result => result.posts).filter(post => {
+        if (seen.has(post.id)) return false;
+        seen.add(post.id);
+        return true;
+      });
+      setPosts(current => more ? [...current, ...refreshed.filter(post => !current.some(item => item.id === post.id))] : refreshed);
+      if (more) {
+        pageDepth.current += results.length;
+        if (refreshed.length) lastPostId.current = refreshed[refreshed.length - 1].id;
+      } else {
+        pageDepth.current = results.length;
+        lastPostId.current = refreshed[refreshed.length - 1]?.id;
+      }
+      hasCache.current = true;
+      const next = results[results.length - 1].nextBefore;
+      setBefore(next); moreBefore.current = next;
     } catch (cause) {
       if (!controller.signal.aborted) (more ? setMoreError : setError)(errorMessage(cause,
         translateRef.current(more ? "posts.moreFailed" : "posts.loadFailed"), translateRef.current));
@@ -112,17 +152,36 @@ export function PostsScreen({ topInset, bottomInset, onPreview, onToast, revisio
       }
     }
   }, [onToast, refresh, t]);
+  // A deletion invalidates every in-flight list response before changing the cache.
+  const lastDeletion = useRef<{ revision: number; id?: string }>({ revision, id: deletedPostId });
   useEffect(() => {
-    void refresh();
-    const subscription = AppState.addEventListener("change", state => { if (state === "active") void refresh(); });
+    const previous = lastDeletion.current;
+    lastDeletion.current = { revision, id: deletedPostId };
+    if (deletedPostId && (previous.revision !== revision || previous.id !== deletedPostId)) {
+      request.current?.abort();
+      request.current = undefined;
+      setLoading(false);
+      if (lastPostId.current === deletedPostId) lastPostId.current = undefined;
+      setPosts(current => current.filter(post => post.id !== deletedPostId));
+    }
+  }, [revision, deletedPostId]);
+  useEffect(() => {
+    if (!visible) return;
+    void refresh(false, hasCache.current);
+    const subscription = AppState.addEventListener("change", state => { if (state === "active") void refresh(false, true); });
     return () => {
       request.current?.abort();
-      generationRequest.current?.abort();
-      generationRequest.current = undefined;
+      request.current = undefined;
+      setLoading(false);
       subscription.remove();
     };
-  }, [refresh, revision]);
+  }, [refresh, visible, revision]);
+  useEffect(() => () => {
+    request.current?.abort();
+    generationRequest.current?.abort();
+  }, []);
 
+  if (!visible) return null;
   return <Screen testID="posts-screen" topInset={topInset} bottomInset={bottomInset}>
     <ScreenHeader title={t("posts.title")} action={<View style={styles.headerActions}>
       <IconButton label={t("posts.generate")} hint={t("posts.generateHint")} onPress={() => void startGeneration()}

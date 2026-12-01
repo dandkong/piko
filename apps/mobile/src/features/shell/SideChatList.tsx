@@ -9,46 +9,38 @@ import { TactilePressable } from "../../components/TactilePressable";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 import { controlSizes, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { errorMessage } from "../../api/errors";
 import { useTranslation } from "../../i18n";
 
 export type SideChatActions = {
-  sideChats?: SideChat[]; activeSideChatId?: string; sideChatBusy?: boolean; sideChatLoading?: boolean; sideChatError?: string;
+  sideChats?: SideChat[]; activeSideChatId?: string; deletingSideChatId?: string; sideChatBusy?: boolean; sideChatLoading?: boolean; sideChatError?: string;
   onRefreshSideChats?: () => void; onSelectSideChat?: (id: string) => void;
   onCreateSideChat?: () => Promise<void>;
   onGenerateSideChatTitle?: (id: string) => Promise<boolean>;
-  onDeleteSideChat?: (id: string) => Promise<boolean>;
+  onDeleteSideChat?: (id: string) => Promise<void>;
 };
-export function SideChatList({ sideChats = [], activeSideChatId, sideChatBusy, sideChatLoading, sideChatError,
+export function SideChatList({ sideChats = [], activeSideChatId, deletingSideChatId, sideChatBusy, sideChatLoading, sideChatError,
   onRefreshSideChats, onSelectSideChat, onGenerateSideChatTitle, onDeleteSideChat }: SideChatActions) {
   const { colors } = useTheme();
   const { t } = useTranslation();
   const styles = useThemeStyles(createStyles);
   const [menu, setMenu] = useState<{ chat: SideChat; left: number; top: number }>();
   const [deleting, setDeleting] = useState<SideChat>();
-  const [deleteError, setDeleteError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
   const anchors = useRef(new Map<string, ComponentRef<typeof View>>());
   const { width, height } = useWindowDimensions();
   const visible = sideChats;
   useDismissOnBack(
     !!menu,
     () => {
-      if (!savingRef.current) setMenu(undefined);
+      setMenu(undefined);
     },
     { capture: true },
   );
   useEffect(() => { setMenu(undefined); }, [width, height]);
-  const dismiss = () => { if (!savingRef.current) { setMenu(undefined); setDeleting(undefined); } };
-  const remove = async () => {
-    if (!deleting || savingRef.current || sideChatBusy) return;
-    savingRef.current = true; setSaving(true); setDeleteError("");
-    try {
-      if (await onDeleteSideChat?.(deleting.id)) setDeleting(undefined);
-      else setDeleteError(t("side.deleteFailed"));
-    } catch (cause) { setDeleteError(errorMessage(cause, t("posts.deleteUnconfirmed"), t)); }
-    finally { savingRef.current = false; setSaving(false); }
+  const dismiss = () => { setMenu(undefined); setDeleting(undefined); };
+  const remove = () => {
+    if (!deleting || sideChatBusy || !onDeleteSideChat) return;
+    setDeleting(undefined);
+    void onDeleteSideChat(deleting.id);
   };
   const openMenu = (chat: SideChat) => anchors.current.get(chat.id)?.measureInWindow((x, y, w, h) => {
     setMenu({ chat, left: Math.max(10, Math.min(width - 186, x + w - 176)), top: Math.max(10, Math.min(height - 126, y + h + 4)) });
@@ -59,16 +51,17 @@ export function SideChatList({ sideChats = [], activeSideChatId, sideChatBusy, s
     {!visible.length && !sideChatError && !sideChatLoading && <Text style={[styles.muted, { padding: 12 }]}>{t("side.empty")}</Text>}
     {visible.map(chat => {
       const title = chat.title.trim() || DEFAULT_SIDE_CHAT_TITLE;
+      const pending = deletingSideChatId === chat.id;
       const active = activeSideChatId === chat.id;
       return <TactileListRow key={chat.id} surfaceVariant="compact" selected={active} style={styles.row}>
         <TactilePressable accessibilityRole="button" accessibilityLabel={t("side.open", { title })} accessibilityState={{ selected: active }}
-          onPress={() => onSelectSideChat?.(chat.id)} variant="plain" selected={active} stateFill={false} scaleTo={1}
+          disabled={pending} onPress={() => onSelectSideChat?.(chat.id)} variant="plain" selected={active} stateFill={false} scaleTo={1}
           style={styles.titleHit} faceStyle={styles.titleRow} testID={`side-chat-${chat.id}`}>
           <Text numberOfLines={1} style={styles.text}>{title}</Text>
         </TactilePressable>
         <View collapsable={false} style={styles.menuSlot} ref={node => { if (node) anchors.current.set(chat.id, node); else anchors.current.delete(chat.id); }}>
           <TactilePressable accessibilityRole="button" accessibilityLabel={t("side.menu", { title })} accessibilityHint={t("side.menuHint")}
-            accessibilityState={{ expanded: menu?.chat.id === chat.id }} disabled={!!sideChatBusy}
+            accessibilityState={{ expanded: menu?.chat.id === chat.id }} disabled={pending}
             onPress={() => openMenu(chat)} scaleTo={0.94} stateFill={false} style={styles.menuHit} faceStyle={styles.menuFace} variant="plain">
             <MoreVertical size={20} strokeWidth={1.8} color={colors.muted} />
           </TactilePressable>
@@ -80,9 +73,8 @@ export function SideChatList({ sideChats = [], activeSideChatId, sideChatBusy, s
         title={t("tasks.deleteTitle", { title: deleting.title.trim() || DEFAULT_SIDE_CHAT_TITLE })}
         message={t("side.deleteMessage")}
         onCancel={dismiss}
-        onConfirm={() => void remove()}
-        busy={saving || !!sideChatBusy}
-        error={deleteError}
+        onConfirm={remove}
+        busy={!!sideChatBusy}
         testID="side-chat-delete-dialog"
       /> : menu ? <AnchoredMenuContent
         left={menu.left}
@@ -105,7 +97,8 @@ export function SideChatList({ sideChats = [], activeSideChatId, sideChatBusy, s
             accessibilityLabel: t("side.delete"),
             icon: <Trash2 size={18} strokeWidth={1.8} color={colors.danger} />,
             destructive: true,
-            onPress: () => { setDeleting(menu.chat); setDeleteError(""); setMenu(undefined); },
+            disabled: !!sideChatBusy,
+            onPress: () => { setDeleting(menu.chat); setMenu(undefined); },
           },
         ]}
       /> : null}

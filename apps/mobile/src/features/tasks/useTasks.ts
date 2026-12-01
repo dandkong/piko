@@ -7,7 +7,7 @@ import type {
   AssistantTaskDetail,
 } from "../../../../../shared/tasks";
 import { loadTask, loadTasks, sendCommand } from "./api";
-import { errorMessage } from "../../api/errors";
+import { ApiError, errorMessage } from "../../api/errors";
 import { useTranslation } from "../../i18n";
 
 type Command = AssistantTaskCommand extends infer T
@@ -17,9 +17,10 @@ type Command = AssistantTaskCommand extends infer T
   : never;
 
 /** Task-page query and command state; request identities survive uncertain retries. */
-export function useTasks(onToast: (message: string) => void) {
+export function useTasks(onToast: (message: string) => void, visible = true) {
   const { t } = useTranslation();
   const [tasks, setTasks] = useState<AssistantTask[]>([]);
+  const [hasLoadedTasks, setHasLoadedTasks] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [detail, setDetail] = useState<AssistantTaskDetail>();
   const [loading, setLoading] = useState(true);
@@ -37,7 +38,7 @@ export function useTasks(onToast: (message: string) => void) {
     { signature: string; command: AssistantTaskCommand } | undefined
   >(undefined);
   const selection = useRef(selected);
-  selection.current = selected;
+  const generation = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -46,38 +47,51 @@ export function useTasks(onToast: (message: string) => void) {
     };
   }, []);
   useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    setLoading(true);
-    void (async () => {
-      try {
-        const [list, current] = await Promise.all([
-          loadTasks(controller.signal),
-          selected ? loadTask(selected, controller.signal) : undefined,
-        ]);
-        if (!active) return;
-        setTasks(list.tasks);
-        setDetail(current);
-        setError("");
-      } catch (cause) {
-        if (active) setError(errorMessage(cause, t("tasks.loadFailed"), t));
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [selected, refresh, t]);
-  useEffect(() => {
+    if (!visible) return;
     const listener = AppState.addEventListener("change", (value) => {
       if (value === "active") setRefresh((count) => count + 1);
     });
     return () => listener.remove();
-  }, []);
+  }, [visible]);
+  useEffect(() => {
+    if (!visible) return;
+    const request = ++generation.current;
+    const controller = new AbortController();
+    const id = selected;
+    const valid = () => mounted.current && generation.current === request;
+    setLoading(true);
+    // A list failure must not discard a successful detail refresh, or vice versa.
+    void (async () => {
+      const [listResult, detailResult] = await Promise.allSettled([
+        loadTasks(controller.signal),
+        id ? loadTask(id, controller.signal) : Promise.resolve(undefined),
+      ]);
+      if (!valid()) return;
+      if (listResult.status === "fulfilled") {
+        setTasks(listResult.value.tasks);
+        setHasLoadedTasks(true);
+      }
+      if (detailResult.status === "fulfilled") {
+        if (id) setDetail(detailResult.value);
+      } else if (detailResult.reason instanceof ApiError && detailResult.reason.status === 404 && id) {
+        selection.current = undefined;
+        setSelected(undefined);
+        setDetail(undefined);
+        setTasks((items) => items.filter((item) => item.id !== id));
+      }
+      const failure = listResult.status === "rejected" ? listResult.reason
+        : detailResult.status === "rejected" && !(detailResult.reason instanceof ApiError && detailResult.reason.status === 404)
+          ? detailResult.reason : undefined;
+      setError(failure ? errorMessage(failure, t("tasks.loadFailed"), t) : "");
+      setLoading(false);
+    })();
+    return () => { generation.current++; controller.abort(); };
+  }, [visible, selected, refresh, t]);
 
   const openTask = (id?: string) => {
+    if (selection.current === id) return;
+    generation.current++;
+    selection.current = id;
     setSelected(id);
     setDetail(undefined);
     setError("");
@@ -86,6 +100,8 @@ export function useTasks(onToast: (message: string) => void) {
   const send = async (body: Command) => {
     if (sending.current) return false;
     sending.current = true;
+    // Invalidate any snapshot started before the mutation.
+    generation.current++;
     setBusy(true);
     if (body.action === "delete") setDeleteError("");
     const signature = JSON.stringify(body);
@@ -97,7 +113,13 @@ export function useTasks(onToast: (message: string) => void) {
     try {
       await sendCommand(pending.current.command);
       if (!mounted.current) return true;
+      // A refresh may have started while the command was in flight.
+      generation.current++;
       pending.current = undefined;
+      if (body.action === "delete") {
+        setTasks((items) => items.filter((item) => item.id !== body.id));
+        if (selection.current === body.id) openTask();
+      }
       setRefresh((count) => count + 1);
       return true;
     } catch (failure) {
@@ -105,6 +127,7 @@ export function useTasks(onToast: (message: string) => void) {
         const message = errorMessage(failure, t("tasks.operationUnconfirmed"), t);
         if (body.action === "delete") setDeleteError(message);
         else onToast(message);
+        setRefresh((count) => count + 1);
       }
       return false;
     } finally {
@@ -122,7 +145,6 @@ export function useTasks(onToast: (message: string) => void) {
     send({ action: "run", id: entry.id });
   const deleteTask = async (entry: AssistantTask) => {
     const succeeded = await send({ action: "delete", id: entry.id });
-    if (succeeded && selection.current === entry.id) openTask();
     return succeeded;
   };
   const toggleSection = (section: "active" | "archived") => {
@@ -131,6 +153,7 @@ export function useTasks(onToast: (message: string) => void) {
 
   return {
     tasks,
+    hasLoadedTasks,
     selected,
     detail,
     loading,

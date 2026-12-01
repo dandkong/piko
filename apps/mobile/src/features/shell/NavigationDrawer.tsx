@@ -21,7 +21,7 @@ type NavigationPanelProps = SideChatActions & {
   onOpenSettings?: () => void;
 };
 
-export const DESKTOP_SIDEBAR_WIDTH = 240;
+export const DESKTOP_SIDEBAR_WIDTH = 260;
 
 /** Underlay navigation layer: the app surface moves aside to reveal tabs and side chats. */
 export function NavigationDrawer({

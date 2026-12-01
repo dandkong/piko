@@ -45,38 +45,27 @@ const statusKeys = {
 const scheduleLabel = (task: AssistantTask) => task.scheduleText;
 type MenuState = { task: AssistantTask; left: number; top: number };
 
-/** The assistant's standing commitments: the task list stays lean, and detail shows finished records. */
-export function TasksScreen({
-  topInset,
-  bottomInset,
-  onPreviewExecution,
-  onToast,
-}: {
+type TasksScreenProps = {
   topInset: number;
   bottomInset: number;
   onPreviewExecution: (target: TaskExecutionPreviewTarget) => void;
   onToast: (message: string) => void;
-}) {
+};
+
+/** Keep the data owner mounted after first visit; discard transient view state when hidden. */
+export function TasksTab(props: TasksScreenProps & { visible: boolean }) {
+  const state = useTasks(props.onToast, props.visible);
+  return props.visible ? <TasksView {...props} state={state} /> : null;
+}
+
+function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksScreenProps & { state: ReturnType<typeof useTasks> }) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useThemeStyles(createStyles);
   const {
-    tasks,
-    selected,
-    detail,
-    loading,
-    busy,
-    error,
-    openSections,
-    openTask,
-    toggleArchive,
-    runTask,
-    deleteTask,
-    deleteError,
-    clearDeleteError,
-    reload,
-    toggleSection,
-  } = useTasks(onToast);
+    tasks, hasLoadedTasks, selected, detail, loading, busy, error, openSections, openTask,
+    toggleArchive, runTask, deleteTask, deleteError, clearDeleteError, reload, toggleSection,
+  } = state;
   const [menu, setMenu] = useState<MenuState>();
   const [pendingDelete, setPendingDelete] = useState<AssistantTask>();
   const [deleting, setDeleting] = useState(false);
@@ -203,18 +192,18 @@ export function TasksScreen({
       />
       {!!error && <ErrorNotice message={error} actionLabel={t("tasks.reload")} onAction={reload} busy={loading}
         testID="tasks-load-error" />}
-      {loading && (
+      {loading && (selected ? !detail : !hasLoadedTasks) && (
         <ActivityIndicator
           accessibilityLabel={t("tasks.loading")}
           color={colors.muted}
         />
       )}
 
-      {!selected && (!loading || tasks.length > 0) && (
+      {!selected && (!loading || hasLoadedTasks) && (
         <>
           {renderSection("active", t("tasks.active"), activeTasks)}
           {renderSection("archived", t("tasks.archived"), archivedTasks)}
-          {!error && !activeTasks.length && !archivedTasks.length && (
+          {(hasLoadedTasks || !error) && !activeTasks.length && !archivedTasks.length && (
             <Text style={styles.empty}>
               {t("tasks.empty")}
             </Text>

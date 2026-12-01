@@ -2,6 +2,7 @@ import { Menu } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -35,12 +36,22 @@ import { DESKTOP_SIDEBAR_WIDTH } from "./NavigationDrawer";
 import { useDrawerTransition } from "./useDrawerTransition";
 export type { AppTab };
 
+const WEB_CHAT_COLUMN_WIDTH = 860;
+export const WEB_SIDEBAR_BREAKPOINT = 1000;
+
+const identityLayout = {
+  mascotSize: 50,
+  paddingTop: 8,
+  gap: 4,
+  capsulePadding: 6,
+  capsuleBorder: 1,
+};
+
 export function AppShell({
   children,
   composer,
   drawer,
   sidebar,
-  desktopTitle,
   sheet,
   menuOpen,
   onOpenMenu,
@@ -48,7 +59,6 @@ export function AppShell({
   wide,
   status,
   toastMessage,
-  headerHeight,
   footerHeight,
   onHeaderHeightChange,
   onFooterHeightChange,
@@ -59,7 +69,6 @@ export function AppShell({
   composer: ReactNode;
   drawer?: ReactNode;
   sidebar?: ReactNode;
-  desktopTitle?: string;
   sheet?: ReactNode;
   menuOpen?: boolean;
   onOpenMenu?: () => void;
@@ -69,7 +78,6 @@ export function AppShell({
   wide: boolean;
   status: string;
   toastMessage?: FeedbackToastMessage;
-  headerHeight: number;
   footerHeight: number;
   onHeaderHeightChange: (height: number) => void;
   onFooterHeightChange: (height: number) => void;
@@ -78,6 +86,10 @@ export function AppShell({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const [nameHeight, setNameHeight] = useState(0);
+  // The top fade is based on the avatar and name, excluding the reserved status line.
+  const idleHeaderHeight = insets.top + identityLayout.paddingTop + identityLayout.mascotSize
+    + identityLayout.gap + 2 * (identityLayout.capsulePadding + identityLayout.capsuleBorder) + nameHeight;
   const desktop = !!sidebar;
   const horizontalPadding = 20;
   const transition = useDrawerTransition(!!menuOpen, width, desktop);
@@ -87,7 +99,7 @@ export function AppShell({
       edges={[]}
     >
       <View style={styles.keyboardArea}>
-        <View style={[styles.shell, desktop && styles.desktopShell]}>
+        <View style={[styles.shell, Platform.OS === "web" && styles.webShell, desktop && styles.desktopShell]}>
           {desktop ? <View style={styles.sidebarSlot}>{sidebar}</View> : null}
           {!desktop && transition.mounted && drawer}
           <Animated.View
@@ -109,7 +121,7 @@ export function AppShell({
               >
                 {children}
               </View>
-              <EdgeFade edge="top" height={headerHeight + HEADER_FADE_TAIL} />
+              <EdgeFade edge="top" height={idleHeaderHeight + HEADER_FADE_TAIL} />
               <EdgeFade
                 edge="bottom"
                 height={footerHeight + FOOTER_FADE_OVERHANG}
@@ -117,9 +129,9 @@ export function AppShell({
               <AgentHeader
                 topInset={insets.top}
                 status={status}
+                onNameHeightChange={setNameHeight}
                 menuOpen={!!menuOpen}
                 onOpenMenu={desktop ? undefined : onOpenMenu}
-                title={desktopTitle}
                 onHeightChange={(height) =>
                   onHeaderHeightChange(height + insets.top)
                 }
@@ -186,14 +198,14 @@ function AgentHeader({
   status,
   menuOpen,
   onOpenMenu,
-  title,
+  onNameHeightChange,
   onHeightChange,
 }: {
   topInset: number;
   status: string;
   menuOpen: boolean;
   onOpenMenu?: () => void;
-  title?: string;
+  onNameHeightChange: (height: number) => void;
   onHeightChange: (height: number) => void;
 }) {
   const { colors } = useTheme();
@@ -217,19 +229,19 @@ function AgentHeader({
         </IconButton>
       )}
       <View pointerEvents="none" style={styles.identity}>
-        <Mascot size={50} />
+        <Mascot size={identityLayout.mascotSize} />
         <View testID="chat-identity-capsule" style={styles.identityCapsule}>
-          <Text numberOfLines={title ? 1 : undefined} style={styles.name}>{title ?? "Piko"}</Text>
-          {status ? (
-            <Text
-              testID="chat-activity-status"
-              numberOfLines={1}
-              accessibilityLiveRegion="polite"
-              style={styles.status}
-            >
-              {status}
-            </Text>
-          ) : null}
+          <Text style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>Piko</Text>
+          {/* Keep one line in the header so status updates never change the list inset. */}
+          <Text
+            testID="chat-activity-status"
+            numberOfLines={1}
+            aria-hidden={!status}
+            accessibilityLiveRegion="polite"
+            style={styles.status}
+          >
+            {status || "\u00a0"}
+          </Text>
         </View>
       </View>
     </View>
@@ -330,10 +342,11 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     alignSelf: "center",
     overflow: "hidden",
   },
+  webShell: { maxWidth: WEB_CHAT_COLUMN_WIDTH },
   desktopShell: { maxWidth: "100%" },
   sidebarSlot: { position: "absolute", top: 0, bottom: 0, left: 0 },
   desktopSurface: { left: DESKTOP_SIDEBAR_WIDTH },
-  desktopColumn: { width: "100%", maxWidth: 780, alignSelf: "center" },
+  desktopColumn: { width: "100%", maxWidth: WEB_CHAT_COLUMN_WIDTH, alignSelf: "center" },
   desktopFooter: { paddingBottom: 20 },
   pushedSurface: {
     position: "absolute",
@@ -379,17 +392,18 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     alignItems: "center",
     alignSelf: "center",
     width: "70%",
-    gap: 4,
+    gap: identityLayout.gap,
+    paddingTop: identityLayout.paddingTop,
   },
   identityCapsule: {
     alignItems: "center",
     maxWidth: "100%",
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: identityLayout.capsulePadding,
     gap: 1,
     borderRadius: radii.pill,
     backgroundColor: colors.card,
-    borderWidth: 1,
+    borderWidth: identityLayout.capsuleBorder,
     borderColor: colors.line,
   },
   name: {
@@ -400,6 +414,8 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
   },
   status: {
     fontSize: 11,
+    lineHeight: 15,
+    includeFontPadding: false,
     color: colors.muted,
   },
   headerButton: {

@@ -14,7 +14,7 @@ import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 import { controlSizes, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import { artifactDownloadUrl, deleteArtifact, loadArtifacts } from "./api";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { errorMessage } from "../../api/errors";
+import { ApiError, errorMessage } from "../../api/errors";
 import { useTranslation } from "../../i18n";
 import { downloadFile } from "../../utils/download";
 
@@ -25,18 +25,15 @@ const SORT_STORAGE_KEY = "piko.artifacts.sort";
 let sortWrites = Promise.resolve();
 type MenuState = { left: number; top: number } & ({ kind: "entry"; entry: ArtifactEntry } | { kind: "sort" });
 
-/** Workspace/artifacts browser; task execution folders remain separate. */
-export function ArtifactsScreen({
-  topInset,
-  bottomInset,
-  onPreview,
-  onToast,
-}: {
+type ArtifactsScreenProps = {
   topInset: number;
   bottomInset: number;
   onPreview: (file: ArtifactEntry) => void;
   onToast: (message: string) => void;
-}) {
+};
+
+/** Keep this owner mounted after the first visit; only the view is discarded when hidden. */
+export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visible }: ArtifactsScreenProps & { visible: boolean }) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useThemeStyles(createStyles);
@@ -45,6 +42,10 @@ export function ArtifactsScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const loadedPath = useRef<string | undefined>(undefined);
+  const requestVersion = useRef(0);
+  const currentPath = useRef(path);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const [revision, setRevision] = useState(0);
   const [sort, setSort] = useState<ArtifactSort>(DEFAULT_ARTIFACT_SORT);
   const [sortReady, setSortReady] = useState(false);
@@ -58,7 +59,7 @@ export function ArtifactsScreen({
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const { width, height } = useWindowDimensions();
   const sortedEntries = useMemo(() => sortArtifacts(entries, sort), [entries, sort]);
-  const listLoading = loading && !entries.length || !sortReady;
+  const listLoading = (loading && loadedPath.current !== path) || !sortReady;
 
   useEffect(() => {
     let active = true;
@@ -72,31 +73,57 @@ export function ArtifactsScreen({
   useDismissOnBack(!!menu, () => setMenu(undefined));
   useEffect(() => { setMenu(undefined); }, [width, height]);
   useEffect(() => {
+    if (!visible) {
+      setMenu(undefined);
+      setPendingDelete(undefined);
+      setDeleteError("");
+      return;
+    }
     const controller = new AbortController();
+    const version = ++requestVersion.current;
+    const valid = () => !controller.signal.aborted && requestVersion.current === version;
     setLoading(true);
     setError("");
-    if (loadedPath.current !== path) setEntries([]);
     void loadArtifacts(path, controller.signal).then(result => {
-      if (controller.signal.aborted) return;
+      if (!valid()) return;
       loadedPath.current = path;
       setEntries(result.entries);
     }).catch(cause => {
-      if (controller.signal.aborted) return;
+      if (!valid()) return;
+      // A 404 from the directory endpoint confirms this folder no longer exists.
+      if (path && cause instanceof ApiError && cause.status === 404) {
+        const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+        currentPath.current = parent;
+        loadedPath.current = undefined;
+        setEntries([]);
+        setPath(parent);
+        return;
+      }
       setError(errorMessage(cause, t(loadedPath.current === path ? "artifacts.refreshFailed" : "artifacts.loadFailed"), t));
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (valid()) setLoading(false);
     });
-    return () => controller.abort();
-  }, [path, revision, t]);
+    return () => { controller.abort(); ++requestVersion.current; };
+  }, [path, revision, t, visible]);
 
   const segments = path ? path.split("/") : [];
-  const navigateTo = (value: string) => setPath(value);
+  const navigateTo = (value: string) => {
+    if (value === currentPath.current) return;
+    ++requestVersion.current;
+    currentPath.current = value;
+    loadedPath.current = undefined;
+    setEntries([]);
+    setError("");
+    setLoading(true);
+    setPath(value);
+  };
   const openEntry = (entry: ArtifactEntry) => {
     if (entry.kind === "directory") navigateTo(entry.path);
     else onPreview(entry);
   };
   const openMenu = (entry: ArtifactEntry) => {
     anchors.current.get(entry.path)?.measureInWindow((x, y, w, h) => {
+      if (!visibleRef.current) return;
       const menuWidth = 176;
       const menuHeight = entry.kind === "file" ? 112 : 64;
       const below = y + h + 4;
@@ -110,6 +137,7 @@ export function ArtifactsScreen({
   };
   const openSortMenu = () => {
     sortAnchor.current?.measureInWindow((x, y, w, h) => {
+      if (!visibleRef.current) return;
       const menuWidth = Math.min(232, width - 20);
       const menuHeight = artifactSortOptions.length * 48 + 2;
       const below = y + h + 4;
@@ -144,7 +172,12 @@ export function ArtifactsScreen({
     setDeleting(true);
     setDeleteError("");
     try {
-      await deleteArtifact(pendingDelete.path);
+      const deleted = pendingDelete;
+      await deleteArtifact(deleted.path);
+      // Invalidate any listing started before the mutation, even if abort is ignored.
+      ++requestVersion.current;
+      setEntries(previous => loadedPath.current === currentPath.current
+        ? previous.filter(entry => entry.path !== deleted.path) : previous);
       setPendingDelete(undefined);
       refresh();
     } catch (cause) {
@@ -154,6 +187,8 @@ export function ArtifactsScreen({
       setDeleting(false);
     }
   };
+
+  if (!visible) return null;
 
   return (
     <Screen testID="artifacts-screen" topInset={topInset} bottomInset={bottomInset} scrollRef={scrollRef}>
@@ -214,7 +249,7 @@ export function ArtifactsScreen({
       {!!error && <ErrorNotice message={error} actionLabel={t("artifacts.reload")} onAction={refresh} busy={loading}
         testID="artifacts-load-error" />}
       {listLoading && <ActivityIndicator accessibilityLabel={t("artifacts.loading")} color={colors.muted} />}
-      {!listLoading && !error && !entries.length && (
+      {!listLoading && (!error || loadedPath.current === path) && !entries.length && (
         <Text style={styles.empty}>
           {t(path ? "artifacts.emptyFolder" : "artifacts.emptyRoot")}
         </Text>

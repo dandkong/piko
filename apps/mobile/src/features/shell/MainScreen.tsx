@@ -1,44 +1,46 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, useWindowDimensions } from "react-native";
-import { AppShell, type AppTab } from "./AppShell";
+import { AppShell, WEB_SIDEBAR_BREAKPOINT, type AppTab } from "./AppShell";
 import { ChatComposer } from "../chat/ChatComposer";
 import { ChatProvider, type ChatStore } from "../chat/ChatProvider";
 import { ChatTab, MESSAGE_GAP } from "../chat/ChatTab";
 import { AttachmentPreviewPanel } from "../chat/AttachmentPreviewPanel";
 import type { MessageAttachment } from "../../../../../shared/chat";
 import { useSideChats } from "../chat/side-chats";
-import { ArtifactsScreen } from "../artifacts/ArtifactsScreen";
+import { ArtifactsTab } from "../artifacts/ArtifactsScreen";
 import { ArtifactPreviewPanel } from "../artifacts/ArtifactPreviewPanel";
 import type { ArtifactEntry } from "../../../../../shared/artifacts";
-import { PostsScreen } from "../posts/PostsScreen";
+import { PostsTab } from "../posts/PostsScreen";
 import { PostPreviewPanel } from "../posts/PostPreviewPanel";
 import type { PostSummary } from "../../../../../shared/posts";
-import { TasksScreen } from "../tasks/TasksScreen";
+import { TasksTab } from "../tasks/TasksScreen";
 import { TaskExecutionPreviewPanel, type TaskExecutionPreviewTarget } from "../tasks/TaskExecutionPreviewPanel";
 import { DesktopSidebar, NavigationDrawer } from "./NavigationDrawer";
 import type { SideChatActions } from "./SideChatList";
-import { DEFAULT_SIDE_CHAT_TITLE } from "../../../../../shared/side-chats";
-import { navigation } from "../../navigation";
 import { SettingsSheet } from "../settings/SettingsSheet";
 import type { FeedbackTone, FeedbackToastMessage } from "../../components/FeedbackToast";
 import { errorMessage } from "../../api/errors";
 import { useTranslation } from "../../i18n";
 
-/** One app shell; keyed chat owners retain data and drafts, not hidden lists. */
+type DataTab = Exclude<AppTab, "Chat">;
+
+/** Visited tabs and conversations keep their data owners, not their hidden UI. */
 export function MainScreen() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<AppTab>("Chat");
+  const [visitedTabs, setVisitedTabs] = useState<readonly DataTab[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
+  const [deletingSideChatId, setDeletingSideChatId] = useState<string>();
   const [visited, setVisited] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactEntry>();
   const [attachmentPreview, setAttachmentPreview] = useState<MessageAttachment>();
   const [postPreview, setPostPreview] = useState<PostSummary>();
-  const [postsRevision, setPostsRevision] = useState(0);
+  const [postDeletion, setPostDeletion] = useState<{ id: string; revision: number }>();
   const onPostDeleted = useCallback((id: string) => {
     setPostPreview(current => current?.id === id ? undefined : current);
-    setPostsRevision(current => current + 1);
+    setPostDeletion(current => ({ id, revision: (current?.revision ?? 0) + 1 }));
   }, []);
   const [executionPreview, setExecutionPreview] = useState<TaskExecutionPreviewTarget>();
   const [toastMessage, setToastMessage] = useState<FeedbackToastMessage>();
@@ -51,7 +53,7 @@ export function MainScreen() {
     chat: ChatStore;
   }>();
   const { width } = useWindowDimensions();
-  const desktop = Platform.OS === "web" && width >= 900;
+  const desktop = Platform.OS === "web" && width >= WEB_SIDEBAR_BREAKPOINT;
   const drawerOpen = !desktop && menuOpen;
   const sides = useSideChats(desktop || drawerOpen);
   useEffect(() => {
@@ -83,6 +85,7 @@ export function MainScreen() {
     setTab(value);
     setMenuOpen(false);
     if (value === "Chat") setSelectedId(undefined);
+    else setVisitedTabs(current => current.includes(value) ? current : [...current, value]);
   };
   const selectChat = (id: string) => {
     Keyboard.dismiss();
@@ -111,10 +114,17 @@ export function MainScreen() {
     void sides.generateTitle(id, requestIds, true).catch(() => {});
   }, [sides.generateTitle]);
   const removeChat = async (id: string) => {
-    if (!(await sides.remove(id))) return false;
+    if (sides.busy) return;
+    setDeletingSideChatId(id);
     setSelectedId(current => current === id ? undefined : current);
-    setVisited(current => current.filter(value => value !== id));
-    return true;
+    try {
+      if (await sides.remove(id)) setVisited(current => current.filter(value => value !== id));
+    } catch (cause) {
+      showToast(errorMessage(cause, t("posts.deleteUnconfirmed"), t));
+      void sides.refresh();
+    } finally {
+      setDeletingSideChatId(undefined);
+    }
   };
   useEffect(() => {
     const id = activeChat?.id;
@@ -132,6 +142,7 @@ export function MainScreen() {
     activeSideChatId: tab === "Chat" ? selectedId : undefined,
     onSelectTab: selectTab,
     sideChats: sides.items,
+    deletingSideChatId,
     sideChatBusy: sides.busy,
     sideChatLoading: sides.loading,
     sideChatError: sides.error,
@@ -147,16 +158,10 @@ export function MainScreen() {
     onDeleteSideChat: removeChat,
     onOpenSettings: () => setSettingsOpen(true),
   };
-  const desktopTitle = tab === "Chat"
-    ? selectedId
-      ? sides.items.find(item => item.id === selectedId)?.title.trim() || DEFAULT_SIDE_CHAT_TITLE
-      : t("navigation.chatHint")
-    : t(navigation.find(item => item.label === tab)!.title);
   return (
     <AppShell
-      wide={width >= 900}
+      wide={Platform.OS === "web" ? desktop : width >= 900}
       sidebar={desktop ? <DesktopSidebar {...navigationActions} /> : undefined}
-      desktopTitle={desktop ? desktopTitle : undefined}
       activeTab={tab}
       onTabChange={selectTab}
       menuOpen={drawerOpen}
@@ -191,7 +196,6 @@ export function MainScreen() {
         </>
       }
       status={chat?.status ?? ""}
-      headerHeight={headerHeight}
       footerHeight={footerHeight}
       onHeaderHeightChange={(value) => {
         if (value > 0) setHeaderHeight(value);
@@ -220,13 +224,14 @@ export function MainScreen() {
         ) : null
       }
     >
-      <TabPanel
+      <TabPanels
         tab={tab}
+        visited={visitedTabs}
         topInset={headerHeight + MESSAGE_GAP}
         bottomInset={desktop ? MESSAGE_GAP : footerHeight + MESSAGE_GAP}
         onArtifactPreview={setArtifactPreview}
         onPostPreview={setPostPreview}
-        postsRevision={postsRevision}
+        postDeletion={postDeletion}
         onPostDeleted={onPostDeleted}
         onExecutionPreview={setExecutionPreview}
         onToast={showToast}
@@ -281,36 +286,34 @@ const ChatConversation = memo(function ChatConversation({
   );
 });
 
-function TabPanel({
+function TabPanels({
   tab,
+  visited,
   topInset,
   bottomInset,
   onArtifactPreview,
   onPostPreview,
-  postsRevision,
+  postDeletion,
   onPostDeleted,
   onExecutionPreview,
   onToast,
 }: {
   tab: AppTab;
+  visited: readonly DataTab[];
   topInset: number;
   bottomInset: number;
   onArtifactPreview: (file: ArtifactEntry) => void;
   onPostPreview: (post: PostSummary) => void;
-  postsRevision: number;
+  postDeletion?: { id: string; revision: number };
   onPostDeleted: (id: string) => void;
   onExecutionPreview: (target: TaskExecutionPreviewTarget) => void;
   onToast: (message: string, tone?: FeedbackTone) => void;
 }) {
-  switch (tab) {
-    case "Chat":
-      return null;
-    case "Posts":
-      return <PostsScreen topInset={topInset} bottomInset={bottomInset} onPreview={onPostPreview} onToast={onToast}
-        revision={postsRevision} onDeleted={onPostDeleted} />;
-    case "Artifacts":
-      return <ArtifactsScreen topInset={topInset} bottomInset={bottomInset} onPreview={onArtifactPreview} onToast={onToast} />;
-    case "Tasks":
-      return <TasksScreen topInset={topInset} bottomInset={bottomInset} onPreviewExecution={onExecutionPreview} onToast={onToast} />;
-  }
+  const layout = { topInset, bottomInset, onToast };
+  return <>
+    {visited.includes("Posts") && <PostsTab {...layout} visible={tab === "Posts"} onPreview={onPostPreview}
+      revision={postDeletion?.revision ?? 0} deletedPostId={postDeletion?.id} onDeleted={onPostDeleted} />}
+    {visited.includes("Artifacts") && <ArtifactsTab {...layout} visible={tab === "Artifacts"} onPreview={onArtifactPreview} />}
+    {visited.includes("Tasks") && <TasksTab {...layout} visible={tab === "Tasks"} onPreviewExecution={onExecutionPreview} />}
+  </>;
 }
