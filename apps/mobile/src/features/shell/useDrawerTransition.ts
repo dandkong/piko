@@ -10,14 +10,14 @@ import {
 import { drawerLayout, motion } from "../../theme";
 
 /** One owner for surface animation and underlay lifetime, including interrupted transitions. */
-export function useDrawerTransition(open: boolean, width: number) {
+export function useDrawerTransition(open: boolean, width: number, desktop: boolean) {
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(open);
   const transition = useRef(0);
   const finishClose = useCallback((id: number) => {
     if (id === transition.current) setMounted(false);
   }, []);
-  const push = Math.min(drawerLayout.maxWidth, width * drawerLayout.widthRatio);
+  const push = desktop ? 0 : Math.min(drawerLayout.maxWidth, width * drawerLayout.widthRatio);
   useEffect(() => {
     const id = ++transition.current;
     if (open) setMounted(true);

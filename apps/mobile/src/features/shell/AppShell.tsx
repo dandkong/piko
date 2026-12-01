@@ -31,6 +31,7 @@ import {
 import { IconButton } from "../../components/IconButton";
 import { FeedbackToast, type FeedbackToastMessage } from "../../components/FeedbackToast";
 import { TactilePressable } from "../../components/TactilePressable";
+import { DESKTOP_SIDEBAR_WIDTH } from "./NavigationDrawer";
 import { useDrawerTransition } from "./useDrawerTransition";
 export type { AppTab };
 
@@ -38,6 +39,8 @@ export function AppShell({
   children,
   composer,
   drawer,
+  sidebar,
+  desktopTitle,
   sheet,
   menuOpen,
   onOpenMenu,
@@ -55,6 +58,8 @@ export function AppShell({
   children: ReactNode;
   composer: ReactNode;
   drawer?: ReactNode;
+  sidebar?: ReactNode;
+  desktopTitle?: string;
   sheet?: ReactNode;
   menuOpen?: boolean;
   onOpenMenu?: () => void;
@@ -73,19 +78,20 @@ export function AppShell({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  // Align every page with the top-left menu button; no width-dependent inset.
+  const desktop = !!sidebar;
   const horizontalPadding = 20;
-  const transition = useDrawerTransition(!!menuOpen, width);
+  const transition = useDrawerTransition(!!menuOpen, width, desktop);
   return (
     <SafeAreaView
       style={[styles.safeArea, wide && styles.safeAreaWide]}
       edges={[]}
     >
       <View style={styles.keyboardArea}>
-        <View style={styles.shell}>
-          {transition.mounted && drawer}
+        <View style={[styles.shell, desktop && styles.desktopShell]}>
+          {desktop ? <View style={styles.sidebarSlot}>{sidebar}</View> : null}
+          {!desktop && transition.mounted && drawer}
           <Animated.View
-            style={[styles.pushedSurface, transition.surfaceStyle]}
+            style={[styles.pushedSurface, desktop && styles.desktopSurface, transition.surfaceStyle]}
           >
             <View
               style={styles.pushedContent}
@@ -97,6 +103,7 @@ export function AppShell({
               <View
                 style={[
                   styles.content,
+                  desktop && styles.desktopColumn,
                   { paddingHorizontal: horizontalPadding },
                 ]}
               >
@@ -111,7 +118,8 @@ export function AppShell({
                 topInset={insets.top}
                 status={status}
                 menuOpen={!!menuOpen}
-                onOpenMenu={onOpenMenu}
+                onOpenMenu={desktop ? undefined : onOpenMenu}
+                title={desktopTitle}
                 onHeightChange={(height) =>
                   onHeaderHeightChange(height + insets.top)
                 }
@@ -122,15 +130,12 @@ export function AppShell({
                 onLayout={({ nativeEvent: { layout } }) =>
                   onFooterHeightChange(layout.height)
                 }
-                style={styles.footer}
+                style={[styles.footer, desktop && styles.desktopFooter]}
               >
-                <View style={{ paddingHorizontal: horizontalPadding }}>
+                <View style={[desktop && styles.desktopColumn, { paddingHorizontal: horizontalPadding }]}>
                   {composer}
                 </View>
-                <BottomTabs
-                  activeTab={activeTab}
-                  onTabChange={onTabChange}
-                />
+                {!desktop && <BottomTabs activeTab={activeTab} onTabChange={onTabChange} />}
               </View>
             </View>
             {!!menuOpen && (
@@ -181,12 +186,14 @@ function AgentHeader({
   status,
   menuOpen,
   onOpenMenu,
+  title,
   onHeightChange,
 }: {
   topInset: number;
   status: string;
   menuOpen: boolean;
   onOpenMenu?: () => void;
+  title?: string;
   onHeightChange: (height: number) => void;
 }) {
   const { colors } = useTheme();
@@ -199,18 +206,20 @@ function AgentHeader({
       onLayout={({ nativeEvent: { layout } }) => onHeightChange(layout.height)}
       style={[styles.header, { top: topInset }]}
     >
-      <IconButton
-        accessibilityState={{ expanded: menuOpen }}
-        label={t("navigation.open")}
-        onPress={onOpenMenu}
-        style={styles.headerButton}
-      >
-        <Menu size={20} strokeWidth={1.8} color={colors.text} />
-      </IconButton>
+      {onOpenMenu && (
+        <IconButton
+          accessibilityState={{ expanded: menuOpen }}
+          label={t("navigation.open")}
+          onPress={onOpenMenu}
+          style={styles.headerButton}
+        >
+          <Menu size={20} strokeWidth={1.8} color={colors.text} />
+        </IconButton>
+      )}
       <View pointerEvents="none" style={styles.identity}>
         <Mascot size={50} />
         <View testID="chat-identity-capsule" style={styles.identityCapsule}>
-          <Text style={styles.name}>Piko</Text>
+          <Text numberOfLines={title ? 1 : undefined} style={styles.name}>{title ?? "Piko"}</Text>
           {status ? (
             <Text
               testID="chat-activity-status"
@@ -308,7 +317,7 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     flex: 1,
     backgroundColor: colors.canvas,
   },
-  /** Wide screens keep the phone column, with the desk visible at the sides. */
+  /** Native wide windows still use the compact shell. */
   safeAreaWide: {
     backgroundColor: colors.desk,
   },
@@ -321,6 +330,11 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     alignSelf: "center",
     overflow: "hidden",
   },
+  desktopShell: { maxWidth: "100%" },
+  sidebarSlot: { position: "absolute", top: 0, bottom: 0, left: 0 },
+  desktopSurface: { left: DESKTOP_SIDEBAR_WIDTH },
+  desktopColumn: { width: "100%", maxWidth: 780, alignSelf: "center" },
+  desktopFooter: { paddingBottom: 20 },
   pushedSurface: {
     position: "absolute",
     top: 0,

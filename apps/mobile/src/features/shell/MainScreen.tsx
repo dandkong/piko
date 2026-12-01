@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, useWindowDimensions } from "react-native";
+import { Keyboard, Platform, useWindowDimensions } from "react-native";
 import { AppShell, type AppTab } from "./AppShell";
 import { ChatComposer } from "../chat/ChatComposer";
 import { ChatProvider, type ChatStore } from "../chat/ChatProvider";
@@ -15,7 +15,10 @@ import { PostPreviewPanel } from "../posts/PostPreviewPanel";
 import type { PostSummary } from "../../../../../shared/posts";
 import { TasksScreen } from "../tasks/TasksScreen";
 import { TaskExecutionPreviewPanel, type TaskExecutionPreviewTarget } from "../tasks/TaskExecutionPreviewPanel";
-import { NavigationDrawer } from "./NavigationDrawer";
+import { DesktopSidebar, NavigationDrawer } from "./NavigationDrawer";
+import type { SideChatActions } from "./SideChatList";
+import { DEFAULT_SIDE_CHAT_TITLE } from "../../../../../shared/side-chats";
+import { navigation } from "../../navigation";
 import { SettingsSheet } from "../settings/SettingsSheet";
 import type { FeedbackTone, FeedbackToastMessage } from "../../components/FeedbackToast";
 import { errorMessage } from "../../api/errors";
@@ -48,7 +51,12 @@ export function MainScreen() {
     chat: ChatStore;
   }>();
   const { width } = useWindowDimensions();
-  const sides = useSideChats(menuOpen);
+  const desktop = Platform.OS === "web" && width >= 900;
+  const drawerOpen = !desktop && menuOpen;
+  const sides = useSideChats(desktop || drawerOpen);
+  useEffect(() => {
+    if (desktop) setMenuOpen(false);
+  }, [desktop]);
   const sideChatsRef = useRef(sides.items);
   sideChatsRef.current = sides.items;
   const activeId = tab === "Chat" ? selectedId : undefined;
@@ -115,12 +123,43 @@ export function MainScreen() {
     setVisited(current => current.filter(value => value !== id));
     void sides.refresh();
   }, [activeChat?.id, activeChat?.chat.deleted, sides.refresh]);
+  const navigationActions: SideChatActions & {
+    activeTab: AppTab;
+    onSelectTab: (value: AppTab) => void;
+    onOpenSettings: () => void;
+  } = {
+    activeTab: tab,
+    activeSideChatId: tab === "Chat" ? selectedId : undefined,
+    onSelectTab: selectTab,
+    sideChats: sides.items,
+    sideChatBusy: sides.busy,
+    sideChatLoading: sides.loading,
+    sideChatError: sides.error,
+    onRefreshSideChats: () => void sides.refresh(),
+    onSelectSideChat: selectChat,
+    onCreateSideChat: async () => {
+      try {
+        const value = await sides.create();
+        if (value) selectChat(value.id);
+      } catch (cause) { showToast(errorMessage(cause, t("side.createUnconfirmed"), t)); }
+    },
+    onGenerateSideChatTitle: generateSideChatTitle,
+    onDeleteSideChat: removeChat,
+    onOpenSettings: () => setSettingsOpen(true),
+  };
+  const desktopTitle = tab === "Chat"
+    ? selectedId
+      ? sides.items.find(item => item.id === selectedId)?.title.trim() || DEFAULT_SIDE_CHAT_TITLE
+      : t("navigation.chatHint")
+    : t(navigation.find(item => item.label === tab)!.title);
   return (
     <AppShell
       wide={width >= 900}
+      sidebar={desktop ? <DesktopSidebar {...navigationActions} /> : undefined}
+      desktopTitle={desktop ? desktopTitle : undefined}
       activeTab={tab}
       onTabChange={selectTab}
-      menuOpen={menuOpen}
+      menuOpen={drawerOpen}
       toastMessage={toastMessage}
       onOpenMenu={() => {
         Keyboard.dismiss();
@@ -129,26 +168,9 @@ export function MainScreen() {
       onCloseMenu={() => setMenuOpen(false)}
       drawer={
         <NavigationDrawer
-          open={menuOpen}
-          activeTab={tab}
-          activeSideChatId={tab === "Chat" ? selectedId : undefined}
-          onSelectTab={selectTab}
+          {...navigationActions}
+          open={drawerOpen}
           onClose={() => setMenuOpen(false)}
-          sideChats={sides.items}
-          sideChatBusy={sides.busy}
-          sideChatLoading={sides.loading}
-          sideChatError={sides.error}
-          onRefreshSideChats={() => void sides.refresh()}
-          onSelectSideChat={selectChat}
-          onCreateSideChat={async () => {
-            try {
-              const value = await sides.create();
-              if (value) selectChat(value.id);
-            } catch (cause) { showToast(errorMessage(cause, t("side.createUnconfirmed"), t)); }
-          }}
-          onGenerateSideChatTitle={generateSideChatTitle}
-          onDeleteSideChat={removeChat}
-          onOpenSettings={() => setSettingsOpen(true)}
           covered={settingsOpen}
         />
       }
@@ -201,7 +223,7 @@ export function MainScreen() {
       <TabPanel
         tab={tab}
         topInset={headerHeight + MESSAGE_GAP}
-        bottomInset={footerHeight + MESSAGE_GAP}
+        bottomInset={desktop ? MESSAGE_GAP : footerHeight + MESSAGE_GAP}
         onArtifactPreview={setArtifactPreview}
         onPostPreview={setPostPreview}
         postsRevision={postsRevision}

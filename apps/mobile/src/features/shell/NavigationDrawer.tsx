@@ -15,29 +15,28 @@ import { IconButton } from "../../components/IconButton";
 import { TactilePressable } from "../../components/TactilePressable";
 import { SideChatList, type SideChatActions } from "./SideChatList";
 
+type NavigationPanelProps = SideChatActions & {
+  activeTab: AppTab;
+  onSelectTab: (tab: AppTab) => void;
+  onOpenSettings?: () => void;
+};
+
+export const DESKTOP_SIDEBAR_WIDTH = 240;
+
 /** Underlay navigation layer: the app surface moves aside to reveal tabs and side chats. */
 export function NavigationDrawer({
   open,
-  activeTab,
-  onSelectTab,
   onClose,
-  onOpenSettings,
   covered = false,
-  ...sideChatActions
-}: SideChatActions & {
+  ...panelProps
+}: NavigationPanelProps & {
   open: boolean;
-  activeTab: AppTab;
-  onSelectTab: (tab: AppTab) => void;
   onClose: () => void;
-  onOpenSettings?: () => void;
   /** A layer above (settings) owns input and back handling while it is open. */
   covered?: boolean;
 }) {
-  const { colors } = useTheme();
-  const { t } = useTranslation();
   const styles = useThemeStyles(createStyles);
   const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const panelWidth = Math.min(
     drawerLayout.maxWidth,
     width * drawerLayout.widthRatio,
@@ -53,85 +52,101 @@ export function NavigationDrawer({
         open && !covered ? "auto" : "no-hide-descendants"
       }
     >
-      <View
-        accessibilityViewIsModal={open && !covered}
-        style={[
-          styles.panel,
-          {
-            width: panelWidth,
-            top: 0,
-            bottom: 0,
-          },
-        ]}
-        testID="navigation-drawer"
+      <NavigationPanel {...panelProps} width={panelWidth} modal={open && !covered} />
+    </View>
+  );
+}
+
+export function DesktopSidebar(props: NavigationPanelProps) {
+  return <NavigationPanel {...props} width={DESKTOP_SIDEBAR_WIDTH} docked />;
+}
+
+function NavigationPanel({
+  activeTab,
+  onSelectTab,
+  onOpenSettings,
+  width,
+  modal,
+  docked = false,
+  ...sideChatActions
+}: NavigationPanelProps & { width: number; modal?: boolean; docked?: boolean }) {
+  const { colors } = useTheme();
+  const { t } = useTranslation();
+  const styles = useThemeStyles(createStyles);
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      accessibilityViewIsModal={modal}
+      style={[styles.panel, docked ? styles.docked : styles.sliding, { width }]}
+      testID={docked ? "desktop-sidebar" : "navigation-drawer"}
+    >
+      <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
+        <Text style={styles.title}>Piko</Text>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+        testID={docked ? "desktop-sidebar-scroll" : undefined}
       >
-        <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
-          <Text style={styles.title}>Piko</Text>
-        </View>
-
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          style={styles.scroll}
-        >
-          <Text style={styles.sectionLabel}>{t("navigation.tabs")}</Text>
-          <View style={styles.tabList}>
-            {navigation.map(({ label, title, icon: Icon, hint }) => {
-              const active =
-                label === activeTab &&
-                !(label === "Chat" && sideChatActions.activeSideChatId);
-              return (
-                <TactilePressable
-                  key={label}
-                  accessibilityRole="tab"
-                  accessibilityLabel={t(title)}
-                  accessibilityHint={t(hint)}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => onSelectTab(label)}
-                  scaleTo={1}
-                  selected={active}
-                  style={styles.tabRowHit}
-                  faceStyle={styles.tabRow}
-                  testID={`drawer-tab-${label}`}
-                  variant="plain"
+        <Text style={styles.sectionLabel}>{t("navigation.tabs")}</Text>
+        <View style={styles.tabList}>
+          {navigation.map(({ label, title, icon: Icon, hint }) => {
+            const active =
+              label === activeTab &&
+              !(label === "Chat" && sideChatActions.activeSideChatId);
+            return (
+              <TactilePressable
+                key={label}
+                accessibilityRole="tab"
+                accessibilityLabel={t(title)}
+                accessibilityHint={t(hint)}
+                accessibilityState={{ selected: active }}
+                onPress={() => onSelectTab(label)}
+                scaleTo={1}
+                selected={active}
+                style={styles.tabRowHit}
+                faceStyle={styles.tabRow}
+                testID={`drawer-tab-${label}`}
+                variant="plain"
+              >
+                <Icon size={22} strokeWidth={1.8} color={colors.text} />
+                <Text
+                  style={[styles.tabLabel, active && styles.tabLabelActive]}
                 >
-                  <Icon size={22} strokeWidth={1.8} color={colors.text} />
-                  <Text
-                    style={[styles.tabLabel, active && styles.tabLabelActive]}
-                  >
-                    {t(title)}
-                  </Text>
-                </TactilePressable>
-              );
-            })}
-          </View>
-
-          <View style={styles.divider} />
-
-          <Text style={styles.sectionLabel}>{t("navigation.sideChats")}</Text>
-          <SideChatList {...sideChatActions} />
-        </ScrollView>
-
-        <View style={styles.footer}>
-          <IconButton
-            hint={t("navigation.openSettings")}
-            label={t("navigation.settings")}
-            onPress={onOpenSettings}
-          >
-            <Settings size={20} strokeWidth={1.8} color={colors.text} />
-          </IconButton>
-          <IconButton
-            hint={t("navigation.newSideChatHint")}
-            label={t("navigation.newSideChat")}
-            onPress={
-              sideChatActions.onCreateSideChat && !sideChatActions.sideChatBusy
-                ? () => void sideChatActions.onCreateSideChat?.()
-                : undefined
-            }
-          >
-            <SquarePen size={20} strokeWidth={1.8} color={colors.text} />
-          </IconButton>
+                  {t(title)}
+                </Text>
+              </TactilePressable>
+            );
+          })}
         </View>
+
+        <View style={styles.divider} />
+
+        <Text style={styles.sectionLabel}>{t("navigation.sideChats")}</Text>
+        <SideChatList {...sideChatActions} />
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <IconButton
+          hint={t("navigation.openSettings")}
+          label={t("navigation.settings")}
+          onPress={onOpenSettings}
+        >
+          <Settings size={20} strokeWidth={1.8} color={colors.text} />
+        </IconButton>
+        <IconButton
+          hint={t("navigation.newSideChatHint")}
+          label={t("navigation.newSideChat")}
+          onPress={
+            sideChatActions.onCreateSideChat && !sideChatActions.sideChatBusy
+              ? () => void sideChatActions.onCreateSideChat?.()
+              : undefined
+          }
+        >
+          <SquarePen size={20} strokeWidth={1.8} color={colors.text} />
+        </IconButton>
       </View>
     </View>
   );
@@ -147,9 +162,9 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
     left: 0,
     zIndex: 0,
   },
+  docked: { flex: 1, minHeight: 0 },
+  sliding: { position: "absolute", left: 0, top: 0, bottom: 0 },
   panel: {
-    position: "absolute",
-    left: 0,
     backgroundColor: colors.canvas,
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.drawerEdge,
