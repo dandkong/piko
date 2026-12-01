@@ -8,7 +8,7 @@ import { AnchoredMenuContent } from "../../components/AnchoredMenu";
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
 import { IconButton } from "../../components/IconButton";
 import { Screen } from "../../components/Screen";
-import { TactileListRow } from "../../components/TactileListRow";
+import { rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { TactilePressable } from "../../components/TactilePressable";
 import { TextButton } from "../../components/TextButton";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
@@ -284,6 +284,7 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
           </TactilePressable>
           <View
             collapsable={false}
+            {...rowMenuTrigger}
             style={styles.menuSlot}
             ref={node => { if (node) anchors.current.set(entry.path, node); else anchors.current.delete(entry.path); }}
           >

@@ -1,6 +1,10 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
-import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { radii, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../theme";
+
+/** DOM markers for the shared row-menu rules in public/index.html. */
+export const rowMenuTrigger = Platform.OS === "web" ? { dataSet: { rowMenuTrigger: "" } } : {};
+export const rowMenuStatus = Platform.OS === "web" ? { dataSet: { rowMenuStatus: "" } } : {};
 
 export const TactileListRowContext = createContext<((pressed: boolean) => void) | null>(null);
 
@@ -34,6 +38,7 @@ export function TactileListRow({ children, surfaceVariant = "card", selected = f
   return (
     <TactileListRowContext.Provider value={setPressed}>
       <View
+        {...(Platform.OS === "web" ? { dataSet: { tactileListRow: "" } } : {})}
         onPointerEnter={() => { if (!disabled) setHovered(true); }}
         onPointerLeave={() => setHovered(false)}
         style={[styles.row, style]}

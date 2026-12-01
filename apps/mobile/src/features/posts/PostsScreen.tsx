@@ -5,7 +5,7 @@ import type { PostSummary } from "../../../../../shared/posts";
 import { IconButton } from "../../components/IconButton";
 import { Screen, ScreenHeader } from "../../components/Screen";
 import { TactilePressable } from "../../components/TactilePressable";
-import { TactileListRow } from "../../components/TactileListRow";
+import { rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { PostActions } from "./PostActions";
 import { TextButton } from "../../components/TextButton";
 import { radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
@@ -223,7 +223,7 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, onDeleted,
         <Text numberOfLines={3} style={styles.reason}>{post.reason}</Text>
       </View>
       </TactilePressable>
-      <View style={styles.menuSlot}><PostActions post={post} onDelete={id => void removePost(id)}
+      <View {...rowMenuTrigger} style={styles.menuSlot}><PostActions post={post} onDelete={id => void removePost(id)}
         deleting={deletingId === post.id} deleteBusy={deletingId !== undefined} /></View>
     </TactileListRow>)}
     {loading ? <ActivityIndicator accessibilityLabel={t("posts.loading")} color={colors.muted} /> : null}

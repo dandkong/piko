@@ -43,6 +43,27 @@
         flex: 1;
       }
     </style>
+    <style id="piko-row-menu">
+      /* Keep the trigger in the tab order and preserve its layout slot. */
+      @media (hover: hover) and (pointer: fine) {
+        [data-tactile-list-row] [data-row-menu-trigger] {
+          opacity: 0;
+          pointer-events: none;
+        }
+        [data-tactile-list-row]:is(:hover, :has(:focus-visible), :has([data-row-menu-trigger] [aria-expanded="true"])) [data-row-menu-trigger] {
+          opacity: 1;
+          pointer-events: auto;
+        }
+        [data-tactile-list-row] [data-row-menu-status] {
+          position: absolute;
+          inset: 0;
+          width: auto;
+        }
+        [data-tactile-list-row]:is(:hover, :has(:focus-visible), :has([data-row-menu-trigger] [aria-expanded="true"])) [data-row-menu-status] {
+          opacity: 0;
+        }
+      }
+    </style>
     <style id="piko-preview-scrollbar">
       [data-testid="artifact-preview-scroll"] {
         scrollbar-width: thin;

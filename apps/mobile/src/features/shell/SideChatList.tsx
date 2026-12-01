@@ -5,7 +5,7 @@ import { Modal, StyleSheet, Text, View, useWindowDimensions } from "react-native
 import { DEFAULT_SIDE_CHAT_TITLE, type SideChat } from "../../../../../shared/side-chats";
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
 import { AnchoredMenuContent } from "../../components/AnchoredMenu";
-import { TactileListRow } from "../../components/TactileListRow";
+import { rowMenuStatus, rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { TactilePressable } from "../../components/TactilePressable";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 import { controlSizes, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
@@ -60,18 +60,20 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
         <TactilePressable accessibilityRole="button" accessibilityLabel={status ? `${label} · ${t(status === "running" ? "side.running" : "side.unread")}` : label} accessibilityState={{ selected: active }}
           disabled={pending} onPress={() => onSelectSideChat?.(chat.id)} variant="plain" selected={active} stateFill={false} scaleTo={1}
           style={styles.titleHit} faceStyle={styles.titleRow} testID={`side-chat-${chat.id}`}>
-          <View style={styles.statusSlot}>
+          <Text numberOfLines={1} style={[styles.text, styles.titleText]}>{title}</Text>
+        </TactilePressable>
+        <View style={styles.trailing}>
+          <View {...rowMenuStatus} pointerEvents="none" style={styles.statusSlot}>
             {status === "running" ? <RunningDot color={colors.muted} /> : status === "unread" ?
               <View testID="side-chat-unread-dot" style={[dotStyle, { backgroundColor: colors.blueDark }]} /> : null}
           </View>
-          <Text numberOfLines={1} style={[styles.text, styles.titleText]}>{title}</Text>
-        </TactilePressable>
-        <View collapsable={false} style={styles.menuSlot} ref={node => { if (node) anchors.current.set(chat.id, node); else anchors.current.delete(chat.id); }}>
-          <TactilePressable accessibilityRole="button" accessibilityLabel={t("side.menu", { title })} accessibilityHint={t("side.menuHint")}
-            accessibilityState={{ expanded: menu?.chat.id === chat.id }} disabled={pending}
-            onPress={() => openMenu(chat)} scaleTo={0.94} stateFill={false} style={styles.menuHit} faceStyle={styles.menuFace} variant="plain">
-            <MoreVertical size={20} strokeWidth={1.8} color={colors.muted} />
-          </TactilePressable>
+          <View {...rowMenuTrigger} collapsable={false} style={styles.menuSlot} ref={node => { if (node) anchors.current.set(chat.id, node); else anchors.current.delete(chat.id); }}>
+            <TactilePressable accessibilityRole="button" accessibilityLabel={t("side.menu", { title })} accessibilityHint={t("side.menuHint")}
+              accessibilityState={{ expanded: menu?.chat.id === chat.id }} disabled={pending} testID="side-chat-menu-button"
+              onPress={() => openMenu(chat)} scaleTo={0.94} stateFill={false} style={styles.menuHit} faceStyle={styles.menuFace} variant="plain">
+              <MoreVertical size={20} strokeWidth={1.8} color={colors.muted} />
+            </TactilePressable>
+          </View>
         </View>
       </TactileListRow>;
     })}
@@ -129,7 +131,8 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   list: { gap: 2 }, row: { minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 0 },
   titleHit: { flex: 1, minWidth: 0, alignSelf: "stretch" },
   titleRow: { flex: 1, alignSelf: "stretch", minHeight: 44, paddingLeft: 4, paddingRight: 2, flexDirection: "row", gap: 4, alignItems: "center", borderRadius: radii.control },
-  statusSlot: { width: 7, flexShrink: 0, alignItems: "center", justifyContent: "center" },
+  trailing: { flexDirection: "row", alignItems: "stretch" },
+  statusSlot: { width: 14, flexShrink: 0, alignItems: "center", justifyContent: "center" },
   titleText: { flex: 1, minWidth: 0 },
   menuSlot: { width: controlSizes.sm, alignItems: "center", justifyContent: "center" },
   menuHit: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },

@@ -15,7 +15,7 @@ import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 import { controlSizes, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import { Screen, ScreenCard, ScreenHeader } from "../../components/Screen";
-import { TactileListRow } from "../../components/TactileListRow";
+import { rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { TactilePressable } from "../../components/TactilePressable";
 import { TextButton } from "../../components/TextButton";
 import { MarkdownContent } from "../../components/MarkdownContent";
@@ -111,6 +111,7 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
         </TactilePressable>
         <View
           collapsable={false}
+          {...rowMenuTrigger}
           style={styles.menuSlot}
           ref={(node) => {
             if (node) anchors.current.set(value.id, node);
