@@ -101,6 +101,7 @@ export const motion = {
   sendScroll: 220,
   replyWaitingDelay: 40,
   replyWaitingIn: 100,
+  toggle: 160,
 } as const;
 
 /** Neutral interaction states stay gray in both palettes; blue is reserved for primary actions. */

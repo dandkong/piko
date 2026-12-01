@@ -17,6 +17,7 @@
 | 图标按钮 | md 44×44；sm 36×36 并扩大命中区 |
 | 行按钮 / 文本按钮 / chip | 最小高 48 / 高 36 / 约高 32 |
 | 文本输入 | 高至少 48 |
+| 开关 | 轨道 44×26、滑块 20；整行可点时以行为命中区，否则触控区补足 44×44 |
 | 控件、卡片、面板、胶囊圆角 | 分别使用 `radii.control`、`radii.card`、`radii.panel`、`radii.pill` |
 | 图标 | lucide，默认描边 1.8；导航约 22、动作 20–22、辅助 18 |
 
@@ -24,17 +25,24 @@
 
 按钮和 chip 使用轻微按压缩放；整行不缩放。动效使用 Reanimated 和主题令牌，遵循系统“减少动效”设置；不使用普通按钮的循环呼吸或回弹。
 
+开关只差开、关两档，不加第三态或文字标签。开启用轨道 `lineStrong` 加滑块 `text`，关闭用 `line` 加 `weak`，靠位置和明度共同表达，不用颜色单独区分，也不使用系统默认绿色。
+
 ## 共用组件
 
 | 场景 | 优先使用 |
 | --- | --- |
 | 按钮、行、复合行 | `TactilePressable`、`IconButton`、`TextButton`、`TactileListRow` |
+| 开关 | `SwitchFace`，由所在行提供命中区、焦点环和 `switch` 角色 |
 | 非聊天页面、卡片 | `Screen`、`ScreenCard` |
 | 单行文本输入、锚定菜单、确认 | `TextInputDialog`、`AnchoredMenuContent`、`ConfirmationDialogContent` |
 | 浮层、Markdown/文本预览 | `FloatingPanel`、`ContentPreviewPanel`、`MarkdownContent` |
 | 长内容滚动、反馈 | `AppScrollView`、`FeedbackToast`、`ErrorNotice` |
 
+宽屏 Web（1000 CSS px 起）的上浮面板相对整个窗口水平居中，最大宽度与聊天列同为 860px。面板仍贴底上浮，遮罩覆盖整个窗口，可点击遮罩或面板右上角关闭。文字、图片和设置共用面板布局；图片保持等比显示。窄屏 Web 和原生端布局不变。
+
 组件均位于 `apps/mobile/src/components/`。同一行有多个操作时由 `TactileListRow` 承载统一状态背景，子控件避免重复绘制背景；不要另建按钮样式。文本弹窗、菜单、确认和预览使用共享组件，不叠加不必要的原生 Modal。
+
+设置分区为分区标题加一张整宽卡片，同一分区的相关行合并进同一张卡片，行间用 1px 分隔线（左侧缩进 16），行不各自带边框和标题。每行左侧是标签（不可点），右侧是带边框的下拉或开关，只有控件本身响应点击、悬停和焦点；说明性文字只在不直观时使用，优先靠标签本身表达。
 
 列表行的更多操作统一使用三个点：支持鼠标悬停的 Web 在悬停或键盘聚焦行内时显示，触屏 Web／PWA 和原生端常驻。桌面旁聊的菜单与右侧状态点共用槽位，触屏的状态点位于菜单左侧；标题不因显隐重新排版。
 

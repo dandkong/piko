@@ -5,6 +5,7 @@ import { useTheme } from "../../theme";
 import { AppearanceSection } from "./AppearanceSection";
 import { LanguageSection } from "./LanguageSection";
 import { ReplySoundSection } from "./ReplySoundSection";
+import { SettingsSection } from "./SettingsSection";
 import { useLanguage, useTranslation } from "../../i18n";
 import { useLogout } from "../../api/AuthGate";
 import { TextButton } from "../../components/TextButton";
@@ -116,9 +117,11 @@ export function SettingsSheet({ open, onClose, onToast }: {
     title={t("settings.title")}
   >
     {open ? <View style={{ gap: 16 }}>
-    <LanguageSection />
-    <AppearanceSection />
-    <ReplySoundSection />
+    <SettingsSection title={t("settings.general")}>
+      <LanguageSection />
+      <AppearanceSection />
+      <ReplySoundSection />
+    </SettingsSection>
     {loading && !data ? (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 12 }}>
         <ActivityIndicator accessibilityLabel={t("settings.loadingModels")} color={colors.muted} size="small" />

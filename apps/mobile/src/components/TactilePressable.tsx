@@ -130,9 +130,9 @@ export function TactilePressable({
         "aria-expanded": effectiveAccessibilityState.expanded,
         "aria-busy": effectiveAccessibilityState.busy,
         "aria-disabled": effectiveAccessibilityState.disabled,
-        // React Native Web handles Enter for radios, but Space only for buttons.
+        // React Native Web handles Enter for radios and Space only for button-like roles.
         onKeyDown: (event: any) => {
-          if (accessibilityRole === "radio" && !isDisabled && (event.key === " " || event.key === "Spacebar")) {
+          if ((accessibilityRole === "radio" || accessibilityRole === "switch") && !isDisabled && (event.key === " " || event.key === "Spacebar")) {
             event.preventDefault();
             if (!event.repeat) onPress?.();
           }
