@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
-import { Keyboard, Platform, useWindowDimensions, type TextInput } from "react-native";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Keyboard, Platform, useWindowDimensions } from "react-native";
 import { AppShell, WEB_SIDEBAR_BREAKPOINT, type AppTab } from "./AppShell";
 import { ChatComposer } from "../chat/ChatComposer";
 import { ChatProvider, type ChatStore } from "../chat/ChatProvider";
@@ -61,20 +61,6 @@ export function MainScreen() {
   sideChatsRef.current = sides.items;
   const activeId = tab === "Chat" ? selectedId : undefined;
   const chat = activeChat?.id === activeId ? activeChat?.chat : undefined;
-  const composerInput = useRef<ComponentRef<typeof TextInput>>(null);
-  const [focusRequest, setFocusRequest] = useState(0);
-  const lastFocusRequest = useRef(0);
-  const composerReady = tab === "Chat" && !!chat;
-  useLayoutEffect(() => {
-    if (focusRequest === lastFocusRequest.current) return;
-    if (tab === "Chat") {
-      const input = composerInput.current;
-      if (!composerReady || !input) return;
-      if (Platform.OS === "web") (input as unknown as HTMLTextAreaElement).focus({ preventScroll: true });
-      else input.focus();
-    }
-    lastFocusRequest.current = focusRequest;
-  }, [composerReady, focusRequest, tab]);
   const onActiveChat = useCallback(
     (id: string | undefined, value: ChatStore) => {
       setActiveChat({ id, chat: value });
@@ -89,19 +75,18 @@ export function MainScreen() {
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const onAttachmentDownloadError = useCallback(() => showToast(t("artifacts.downloadFailed")), [showToast, t]);
   const selectTab = (value: AppTab) => {
-    if (value !== "Chat") Keyboard.dismiss();
+    Keyboard.dismiss();
     setAttachmentPreview(undefined);
     setArtifactPreview(undefined);
     setPostPreview(undefined);
     setExecutionPreview(undefined);
     setTab(value);
     setMenuOpen(false);
-    if (value === "Chat") {
-      setSelectedId(undefined);
-      setFocusRequest(request => request + 1);
-    } else setVisitedTabs(current => current.includes(value) ? current : [...current, value]);
+    if (value === "Chat") setSelectedId(undefined);
+    else setVisitedTabs(current => current.includes(value) ? current : [...current, value]);
   };
   const selectChat = (id: string) => {
+    Keyboard.dismiss();
     setAttachmentPreview(undefined);
     setArtifactPreview(undefined);
     setPostPreview(undefined);
@@ -112,7 +97,6 @@ export function MainScreen() {
     setSelectedId(id);
     setTab("Chat");
     setMenuOpen(false);
-    setFocusRequest(request => request + 1);
   };
   const generateSideChatTitle = useCallback(async (id: string) => {
     try {
@@ -222,7 +206,6 @@ export function MainScreen() {
         tab === "Chat" && chat ? (
           <ChatComposer
             key={activeId ?? "main"}
-            inputRef={composerInput}
             draft={chat.draft}
             onChange={chat.setDraft}
             loading={chat.loading}

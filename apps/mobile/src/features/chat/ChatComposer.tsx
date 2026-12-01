@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ComponentRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, Text, TextInput, type TextStyle, View } from "react-native";
 import { ArrowUp, Paperclip, Plus, Square, X } from "lucide-react-native";
 import { useTheme } from "../../theme";
@@ -16,7 +16,6 @@ const webInputStyle =
     ? ({ outlineStyle: "none" } as unknown as TextStyle)
     : undefined;
 type Props = {
-  inputRef: RefObject<ComponentRef<typeof TextInput> | null>;
   draft: string;
   onChange: (value: string) => void;
   loading: boolean;
@@ -32,7 +31,6 @@ type Props = {
 };
 
 export function ChatComposer({
-  inputRef,
   draft,
   onChange,
   loading,
@@ -51,6 +49,7 @@ export function ChatComposer({
   const styles = useChatStyles();
   const [inputHeight, setInputHeight] = useState(44);
   const [inputWidth, setInputWidth] = useState(0);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const canSend =
     !loading && !submitting && !attaching && (!!draft.trim() || attachments.length > 0);
   const showStop = busy && !draft.trim() && !attachments.length;
@@ -61,7 +60,7 @@ export function ChatComposer({
       handleComposerKeyDown(event, canSend, onSend);
     input.addEventListener("keydown", onKeyDown);
     return () => input.removeEventListener("keydown", onKeyDown);
-  }, [inputRef, canSend, onSend]);
+  }, [canSend, onSend]);
   useEffect(() => {
     if (Platform.OS !== "web" || !inputRef.current) return;
     const input = inputRef.current as unknown as HTMLTextAreaElement;
@@ -82,7 +81,7 @@ export function ChatComposer({
     };
     input.addEventListener("paste", onPaste);
     return () => input.removeEventListener("paste", onPaste);
-  }, [inputRef, onPasteFiles]);
+  }, [onPasteFiles]);
   useLayoutEffect(() => {
     if (Platform.OS !== "web" || !inputRef.current) return;
     const input = inputRef.current as unknown as HTMLTextAreaElement;
@@ -92,7 +91,7 @@ export function ChatComposer({
     const height = Math.max(44, Math.min(140, input.scrollHeight));
     input.style.height = `${height}px`;
     setInputHeight(height);
-  }, [inputRef, draft, inputWidth]);
+  }, [draft, inputWidth]);
   useEffect(() => {
     if (Platform.OS !== "web" && !draft) setInputHeight(44);
   }, [draft]);
