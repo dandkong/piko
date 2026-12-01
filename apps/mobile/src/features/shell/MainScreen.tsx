@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, useWindowDimensions } from "react-native";
-import { AppShell, type AppTab } from "./AppShell";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppShell } from "./AppShell";
+import type { AppTab } from "../../navigation";
 import { webLayout } from "../../theme";
 import { ChatComposer } from "../chat/ChatComposer";
 import { ChatProvider, type ChatStore } from "../chat/ChatProvider";
@@ -54,6 +56,7 @@ export function MainScreen() {
     chat: ChatStore;
   }>();
   const { width } = useWindowDimensions();
+  const { bottom: bottomSafeInset } = useSafeAreaInsets();
   const desktop = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
   const drawerOpen = !desktop && menuOpen;
   const sides = useSideChats();
@@ -177,8 +180,6 @@ export function MainScreen() {
     <AppShell
       wide={Platform.OS === "web" ? desktop : width >= 900}
       sidebar={desktop ? <DesktopSidebar {...navigationActions} /> : undefined}
-      activeTab={tab}
-      onTabChange={selectTab}
       menuOpen={drawerOpen}
       toastMessage={toastMessage}
       onOpenMenu={() => {
@@ -243,7 +244,7 @@ export function MainScreen() {
         tab={tab}
         visited={visitedTabs}
         topInset={headerHeight + MESSAGE_GAP}
-        bottomInset={desktop ? MESSAGE_GAP : footerHeight + MESSAGE_GAP}
+        bottomInset={bottomSafeInset + MESSAGE_GAP}
         onArtifactPreview={setArtifactPreview}
         onPostPreview={setPostPreview}
         onPostDeleted={onPostDeleted}

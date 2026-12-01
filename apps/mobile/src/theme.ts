@@ -98,7 +98,6 @@ export const motion = {
   pressOut: 160,
   drawerIn: 260,
   drawerOut: 200,
-  tabSlide: 260,
   sendScroll: 220,
   replyWaitingDelay: 40,
   replyWaitingIn: 100,
