@@ -11,6 +11,7 @@ import type {
   CompactionResult,
   RuntimeDescription,
 } from "../../shared/runtime";
+import type { ChatSendMode } from "../../shared/chat";
 import type { WorkspacePaths } from "../workspace";
 import type {
   BackgroundReply,
@@ -174,6 +175,7 @@ export class DurableChatSession implements ChatSession {
     requestId: string,
     source: InputSource = { channel: "app" },
     attachments: readonly string[] = [],
+    whenBusy: ChatSendMode = "steer",
   ) {
     if (requestId.startsWith("piko:"))
       throw new Error("Reserved input identity.");
@@ -202,7 +204,7 @@ export class DurableChatSession implements ChatSession {
         );
       }, ctx);
       const handle = await this.conversation.submit(
-        { type: "input", content: prompt, requestId, whenBusy: "steer" },
+        { type: "input", content: prompt, requestId, whenBusy },
         ctx,
       );
       this.control.running = true;

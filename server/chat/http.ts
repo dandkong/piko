@@ -47,6 +47,9 @@ export async function chatRequest(
         ok: true,
         stopped: await conversations.stop(input.requestId),
       });
+    const { whenBusy } = input;
+    if (whenBusy !== undefined && whenBusy !== "steer" && whenBusy !== "followUp")
+      return json({ error: "Invalid send mode." }, 422);
     const ids = input.attachmentIds === undefined ? [] : input.attachmentIds;
     if (
       !Array.isArray(ids) ||
@@ -71,6 +74,7 @@ export async function chatRequest(
         input.requestId,
         undefined,
         paths,
+        whenBusy,
       ),
     );
   }

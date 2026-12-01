@@ -1,4 +1,4 @@
-import type { ConversationResponse, HealthResponse, HistoryPage, MessageAttachment } from "../../../../../shared/chat";
+import type { ChatSendMode, ConversationResponse, HealthResponse, HistoryPage, MessageAttachment } from "../../../../../shared/chat";
 import { chatPath } from "../../../../../shared/side-chats";
 import { apiFetch, readJson } from "../../api/client";
 import { observeConversation, submitMessage } from "./transport";
@@ -9,8 +9,8 @@ export function checkHealth(): Promise<HealthResponse> { return chatJson("/api/h
 export function loadConversation(signal?: AbortSignal, id?: string): Promise<ConversationResponse> { return chatJson(chatPath(id), { signal }); }
 export function loadHistory(before: string, signal?: AbortSignal, id?: string): Promise<HistoryPage> { return chatJson(`${chatPath(id)}/history?before=${encodeURIComponent(before)}`, { signal }); }
 export function observe(options: Parameters<typeof observeConversation>[0], id?: string) { return observeConversation(options, { fetch: (path, init) => apiFetch(path, { ...init, timeoutMs: 0 }) }, chatPath(id)); }
-export function submit(message: string, requestId: string, signal: AbortSignal, attachmentIds?: string[], id?: string) {
-  return submitMessage(message, requestId, signal, { fetch: (path, init) => apiFetch(path, { ...init, timeoutMs: 0 }) }, attachmentIds, chatPath(id));
+export function submit(message: string, requestId: string, signal: AbortSignal, attachmentIds?: string[], id?: string, mode?: ChatSendMode) {
+  return submitMessage(message, requestId, signal, { fetch: (path, init) => apiFetch(path, { ...init, timeoutMs: 0 }) }, attachmentIds, chatPath(id), mode);
 }
 
 /** A file chosen on this device, uploaded before the message is sent. */

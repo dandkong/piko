@@ -1,6 +1,6 @@
 import type { SideChat } from "../../shared/side-chats";
 import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult } from "../../shared/settings";
-import type { ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
+import type { ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
 import type { CompactionEvent, CompactionResult, RuntimeDescription, RuntimeSelection } from "../../shared/runtime";
 import type { TaskExecutionDetail, AssistantTask, AssistantTaskCommand, AssistantTaskDetail, AssistantTaskReceipt } from "../../shared/tasks";
 import type { GeneratePost, Post, PostGeneration, PostPage } from "../../shared/posts";
@@ -32,7 +32,7 @@ export interface ChatSession {
   readonly isStreaming: boolean;
   snapshot(options?: { limit: number }): Promise<ConversationResponse>;
   history(before?: string, limit?: number): Promise<HistoryPage>;
-  submit(text: string, requestId: string, source?: InputSource, attachments?: readonly string[]): Promise<{ submission: SubmissionReceipt; duplicate: boolean }>;
+  submit(text: string, requestId: string, source?: InputSource, attachments?: readonly string[], whenBusy?: ChatSendMode): Promise<{ submission: SubmissionReceipt; duplicate: boolean }>;
   subscribeBackgroundReplies(listener: (reply: BackgroundReply) => Promise<void>): () => void;
   submission(requestId: string): Promise<SubmissionReceipt | undefined>;
   subscribe(listener: (event: SessionEvent) => void): () => void;

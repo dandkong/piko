@@ -228,7 +228,7 @@ export function MainScreen() {
             loading={chat.loading}
             busy={chat.busy}
             submitting={chat.submitting}
-            onSend={(text) => void chat.send(text)}
+            onSend={(text, mode) => void chat.send(text, { mode })}
             onStop={chat.stop}
             attachments={chat.attachments}
             attaching={chat.attaching}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createUuidV4 } from "../../utils/uuid";
 import { isRequestId } from "../../../../../shared/chat";
 import type {
+  ChatSendMode,
   ConversationResponse,
   ConversationActivity,
   HistoryPage,
@@ -76,6 +77,7 @@ export function useChat(
     message: string;
     createdAt: number;
     attachments: PendingAttachment[];
+    mode: ChatSendMode;
   } | null>(null);
   const sending = useRef(false);
   const submitController = useRef<AbortController | undefined>(undefined);
@@ -229,7 +231,7 @@ export function useChat(
     [loading, conversationId],
   );
   const send = useCallback(
-    async (text = draft, retry = false) => {
+    async (text = draft, { retry = false, mode = "steer" }: { retry?: boolean; mode?: ChatSendMode } = {}) => {
       const content = text.trim();
       const input =
         retry && pending.current
@@ -239,6 +241,7 @@ export function useChat(
               message: content,
               createdAt: Date.now(),
               attachments,
+              mode,
             };
       if (
         deletedRef.current ||
@@ -286,6 +289,7 @@ export function useChat(
           controller.signal,
           input.attachments.map((item) => item.id),
           conversationId,
+          input.mode,
         );
         accepted = true;
         if (pending.current?.id === input.id) pending.current = null;
@@ -351,7 +355,7 @@ export function useChat(
       if (operationError?.kind === "upload") { await retryUpload(); return; }
       if (operationError?.kind === "send" && !pending.current) { setOperationError(undefined); return; }
       await refresh();
-      if (operationError?.kind === "send" && pending.current) await send(pending.current.message, true);
+      if (operationError?.kind === "send" && pending.current) await send(pending.current.message, { retry: true });
     } catch (cause) {
       setOperationError({ kind: operationError?.kind === "send" ? "send" : "refresh",
         message: errorMessage(cause, translateRef.current("chat.checkFailed"), translateRef.current) });

@@ -1,5 +1,6 @@
 import {
   CHAT_PAGE_SIZE,
+  type ChatSendMode,
   type ConversationResponse,
   type StreamEvent,
 } from "../../shared/chat";
@@ -125,11 +126,12 @@ export class ConversationStore {
     requestId: string,
     source?: InputSource,
     attachments?: readonly string[],
+    whenBusy?: ChatSendMode,
   ) {
     message = normalizeMessage(message, !!attachments?.length);
     const result = await (
       await this.get()
-    ).submit(message, requestId, source, attachments);
+    ).submit(message, requestId, source, attachments, whenBusy);
     this.dirty = true;
     await this.flush();
     return result;

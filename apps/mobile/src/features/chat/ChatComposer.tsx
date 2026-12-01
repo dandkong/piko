@@ -6,6 +6,7 @@ import { useTranslation } from "../../i18n";
 import { IconButton } from "../../components/IconButton";
 import { TactilePressable } from "../../components/TactilePressable";
 import { useChatStyles } from "./styles";
+import type { ChatSendMode } from "../../../../../shared/chat";
 import { handleComposerKeyDown } from "./composerKeyboard";
 import type { PendingAttachment } from "./useChatAttachments";
 
@@ -26,7 +27,7 @@ type Props = {
   onAttach: () => void;
   onPasteFiles: (files: File[]) => void;
   onRemoveAttachment: (id: string) => void;
-  onSend: (text?: string) => void;
+  onSend: (text?: string, mode?: ChatSendMode) => void;
   onStop: () => void;
 };
 
@@ -57,7 +58,7 @@ export function ChatComposer({
     if (Platform.OS !== "web" || !inputRef.current) return;
     const input = inputRef.current as unknown as HTMLTextAreaElement;
     const onKeyDown = (event: KeyboardEvent) =>
-      handleComposerKeyDown(event, canSend, onSend);
+      handleComposerKeyDown(event, canSend, mode => onSend(undefined, mode));
     input.addEventListener("keydown", onKeyDown);
     return () => input.removeEventListener("keydown", onKeyDown);
   }, [canSend, onSend]);

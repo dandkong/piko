@@ -1,5 +1,5 @@
 import { consumeSse } from "../../../../../shared/sse";
-import type { StreamEvent } from "../../../../../shared/chat";
+import type { ChatSendMode, StreamEvent } from "../../../../../shared/chat";
 import { ApiError, LocalApiError, RequestTimeoutError } from "../../api/errors";
 export class HttpStreamError extends ApiError {}
 export function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
@@ -59,14 +59,15 @@ export function observeConversation(options: { signal: AbortSignal; onEvent: (ev
 /** Unknown acknowledgements retry the same request; a new ID is only for a new user action. */
 export async function submitMessage(message: string, requestId: string, signal: AbortSignal,
   transport: { fetch: (path: string, init?: RequestInit) => Promise<Response>; wait?: typeof waitForRetry },
-  attachmentIds?: string[], path = "/api/chat") {
+  attachmentIds?: string[], path = "/api/chat", mode: ChatSendMode = "steer") {
+  const body = JSON.stringify({ requestId, message, ...(attachmentIds?.length && { attachmentIds }), ...(mode === "followUp" && { whenBusy: mode }) });
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController(); const abort = () => controller.abort();
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; abort(); }, 10000); signal.addEventListener("abort", abort, { once: true });
     try {
       if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-      const response = await transport.fetch(path, { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId, message, ...(attachmentIds?.length && { attachmentIds }) }) });
+      const response = await transport.fetch(path, { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" }, body });
       let result;
       try { result = await response.json(); }
       catch { throw new LocalApiError("api.sendUnconfirmed", response.status >= 400 ? response.status : 502); }
