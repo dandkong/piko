@@ -90,6 +90,7 @@ export const darkColors: ThemeColors = {
 export const controlSizes = { sm: 36, md: 44 } as const;
 
 export const radii = { control: 12, card: 18, panel: 30, pill: 999 } as const;
+export const webLayout = { wideBreakpoint: 1000, sidebarWidth: 260, readingWidth: 860 } as const;
 export const drawerLayout = { maxWidth: 300, widthRatio: 0.76 } as const;
 
 export const motion = {

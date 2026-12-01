@@ -1,6 +1,7 @@
 import { X } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,7 +19,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { IconButton } from "./IconButton";
 import { AppScrollView } from "./AppScrollView";
-import { motion, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../theme";
+import { motion, radii, useTheme, useThemeStyles, webLayout, type ThemeColors, type ThemeStateColors } from "../theme";
 
 /** Shared elevated overlay; close from its button or by tapping the scrim. */
 export function FloatingPanel({
@@ -54,11 +55,13 @@ export function FloatingPanel({
 }) {
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const [mounted, setMounted] = useState(open);
   const progress = useSharedValue(0);
+  const wide = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
+  const gutter = Math.max(0, (width - webLayout.readingWidth) / 2);
   const topGap = Math.max(48, insets.top + 12);
 
   useEffect(() => {
@@ -100,6 +103,7 @@ export function FloatingPanel({
         style={[
           styles.panel,
           { top: topGap, paddingBottom: insets.bottom },
+          wide && { left: gutter, right: gutter },
           panelStyle,
         ]}
       >

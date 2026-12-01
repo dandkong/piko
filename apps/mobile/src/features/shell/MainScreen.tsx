@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, useWindowDimensions } from "react-native";
-import { AppShell, WEB_SIDEBAR_BREAKPOINT, type AppTab } from "./AppShell";
+import { AppShell, type AppTab } from "./AppShell";
+import { webLayout } from "../../theme";
 import { ChatComposer } from "../chat/ChatComposer";
 import { ChatProvider, type ChatStore } from "../chat/ChatProvider";
 import { ChatTab, MESSAGE_GAP } from "../chat/ChatTab";
@@ -53,7 +54,7 @@ export function MainScreen() {
     chat: ChatStore;
   }>();
   const { width } = useWindowDimensions();
-  const desktop = Platform.OS === "web" && width >= WEB_SIDEBAR_BREAKPOINT;
+  const desktop = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
   const drawerOpen = !desktop && menuOpen;
   const sides = useSideChats();
   const { playReplySound } = useReplySound();

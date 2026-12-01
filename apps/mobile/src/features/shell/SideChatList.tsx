@@ -130,7 +130,7 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   return StyleSheet.create({
   list: { gap: 2 }, row: { minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 0 },
   titleHit: { flex: 1, minWidth: 0, alignSelf: "stretch" },
-  titleRow: { flex: 1, alignSelf: "stretch", minHeight: 44, paddingLeft: 4, paddingRight: 2, flexDirection: "row", gap: 4, alignItems: "center", borderRadius: radii.control },
+  titleRow: { flex: 1, alignSelf: "stretch", minHeight: 44, paddingLeft: 10, paddingRight: 2, flexDirection: "row", gap: 4, alignItems: "center", borderRadius: radii.control },
   trailing: { flexDirection: "row", alignItems: "stretch" },
   statusSlot: { width: 14, flexShrink: 0, alignItems: "center", justifyContent: "center" },
   titleText: { flex: 1, minWidth: 0 },

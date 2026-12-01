@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 import { useTranslation } from "../../i18n";
 import { navigation, type AppTab } from "../../navigation";
-import { drawerLayout, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
+import { drawerLayout, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors, webLayout } from "../../theme";
 import { IconButton } from "../../components/IconButton";
 import { TactilePressable } from "../../components/TactilePressable";
 import { SideChatList, type SideChatActions } from "./SideChatList";
@@ -21,7 +21,6 @@ type NavigationPanelProps = SideChatActions & {
   onOpenSettings?: () => void;
 };
 
-export const DESKTOP_SIDEBAR_WIDTH = 260;
 
 /** Underlay navigation layer: the app surface moves aside to reveal tabs and side chats. */
 export function NavigationDrawer({
@@ -58,7 +57,7 @@ export function NavigationDrawer({
 }
 
 export function DesktopSidebar(props: NavigationPanelProps) {
-  return <NavigationPanel {...props} width={DESKTOP_SIDEBAR_WIDTH} docked />;
+  return <NavigationPanel {...props} width={webLayout.sidebarWidth} docked />;
 }
 
 function NavigationPanel({

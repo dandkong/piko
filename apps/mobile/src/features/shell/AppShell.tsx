@@ -23,7 +23,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { navigation, type AppTab } from "../../navigation";
 import { useTranslation } from "../../i18n";
-import { motion, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
+import { motion, radii, useTheme, webLayout, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import {
   EdgeFade,
   FOOTER_FADE_OVERHANG,
@@ -32,12 +32,9 @@ import {
 import { IconButton } from "../../components/IconButton";
 import { FeedbackToast, type FeedbackToastMessage } from "../../components/FeedbackToast";
 import { TactilePressable } from "../../components/TactilePressable";
-import { DESKTOP_SIDEBAR_WIDTH } from "./NavigationDrawer";
 import { useDrawerTransition } from "./useDrawerTransition";
 export type { AppTab };
 
-const WEB_CHAT_COLUMN_WIDTH = 860;
-export const WEB_SIDEBAR_BREAKPOINT = 1000;
 
 const identityLayout = {
   mascotSize: 50,
@@ -345,11 +342,11 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     alignSelf: "center",
     overflow: "hidden",
   },
-  webShell: { maxWidth: WEB_CHAT_COLUMN_WIDTH },
+  webShell: { maxWidth: webLayout.readingWidth },
   desktopShell: { maxWidth: "100%" },
   sidebarSlot: { position: "absolute", top: 0, bottom: 0, left: 0 },
-  desktopSurface: { left: DESKTOP_SIDEBAR_WIDTH },
-  desktopColumn: { width: "100%", maxWidth: WEB_CHAT_COLUMN_WIDTH, alignSelf: "center" },
+  desktopSurface: { left: webLayout.sidebarWidth },
+  desktopColumn: { width: "100%", maxWidth: webLayout.readingWidth, alignSelf: "center" },
   desktopFooter: { paddingBottom: 20 },
   pushedSurface: {
     position: "absolute",
