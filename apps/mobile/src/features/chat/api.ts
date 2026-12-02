@@ -1,5 +1,7 @@
 import type { ChatSendMode, ConversationResponse, HealthResponse, HistoryPage, MessageAttachment } from "../../../../../shared/chat";
-import { chatPath } from "../../../../../shared/side-chats";
+import { chatPath as sideChatPath } from "../../../../../shared/side-chats";
+import { assistantId } from "../../../../../shared/assistants";
+function chatPath(key?: string) { const id = assistantId(key); return id !== undefined ? `/api/assistants/${encodeURIComponent(id)}/chat` : sideChatPath(key); }
 import { apiFetch, readJson } from "../../api/client";
 import { observeConversation, submitMessage } from "./transport";
 async function chatJson<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -4,7 +4,7 @@ Piko 是本地优先的个人助理，通过持续对话帮助用户思考、规
 
 ## 产品结构
 
-- **Chat**：默认进入持久主会话，作为与助手持续沟通的入口。旁聊有独立历史和上下文，共享工作区资源；不自动继承或回传主会话内容。参见[主会话](../features/main-chat.md)和[旁聊](../features/side-chats.md)。
+- **Chat**：默认进入持久主会话，作为与助手持续沟通的入口。旁聊有独立历史和上下文，共享工作区资源；不自动继承或回传主会话内容。参见[主会话](../features/main-chat.md)和[旁聊](../features/side-chats.md)。可从侧栏或抽屉打开[助手](../features/assistants.md)的长期对话，直接交谈或由主 Piko 委派。
 - **Tasks**：通过对话保存可手动或定时运行的任务，在页面查看已结束的执行记录并管理任务生命周期。参见[任务与执行记录](../features/tasks.md)。
 - **Posts**：助手根据用户上下文自动或手动生成的私人阅读内容。参见[个性化帖子](../features/posts.md)。
 - **Artifacts**：浏览助手保存的正式成果。参见[产物浏览](../features/artifacts.md)。

@@ -5,13 +5,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import { TactilePressable } from "../../components/TactilePressable";
 
-/** Grouped settings card: one title, one surface, hairline dividers between rows. */
-export function SettingsSection({ title, children, testID }: { title: string; children: ReactNode; testID?: string }) {
+/** Grouped settings card: optional title, one surface, hairline dividers between rows. */
+export function SettingsSection({ title, children, testID }: { title?: string; children: ReactNode; testID?: string }) {
   const styles = useThemeStyles(createStyles);
   const rows = Children.toArray(children).filter(Boolean);
   return (
     <View style={styles.section} testID={testID}>
-      <Text style={styles.title}>{title}</Text>
+      {title ? <Text style={styles.title}>{title}</Text> : null}
       <View style={styles.card}>
         {rows.map((row, index) => (
           <Fragment key={index}>

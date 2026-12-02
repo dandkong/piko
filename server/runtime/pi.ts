@@ -21,6 +21,7 @@ import { TaskFiles } from "../task-files";
 import { createTaskTools } from "./tasks/tools";
 import { BackgroundReplies } from "./background-replies";
 import { createWorkspaceResources, loadWorkspaceSkill } from "./resources";
+import { createAssistantDelegation } from "./assistant-delegation";
 import {
   loadWorkspaceModels,
   availableBackground,
@@ -39,6 +40,7 @@ import { createWikiCurationExtension, WikiCurationDoc } from "./wiki-curation";
 import { createSessionSearchTools } from "./session-search-tools";
 import { SideChatError, requireSideChat } from "./side-chats";
 import { SideChats } from "./side-chat-service";
+import { Assistants, AssistantDefinitions, AssistantError, requireAssistant } from "./assistants";
 import { ConversationNotices } from "./conversation-notices";
 import { openRuntime } from "./bootstrap";
 import { settingsSnapshot } from "./settings";
@@ -64,6 +66,7 @@ class PikoRuntime {
   private storage!: Storage;
   private database!: Awaited<ReturnType<typeof openRuntime>>["database"];
   sideChats!: SideChats;
+  assistants!: Assistants;
   notices!: ConversationNotices;
   private harness!: Harness;
   private config!: WorkspaceModelConfig;
@@ -146,6 +149,7 @@ class PikoRuntime {
       coding,
       createToolSearchExtension(),
       createWorkspaceResources(this.paths),
+      createAssistantDelegation(id => this.assistantSession(id)),
       web.extension,
       children.extension,
       createSubagentTools(children, background),
@@ -183,6 +187,12 @@ class PikoRuntime {
       },
       () => this.main.native.agent(ctx),
     );
+    this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), opened.maintenance,
+      (id, allowDeleting) => this.session(id, allowDeleting),
+      async id => {
+        const opening = this.sessions.get(id);
+        if (opening && (await opening).closed && this.sessions.get(id) === opening) this.sessions.delete(id);
+      });
     try {
       this.notices = new ConversationNotices(harness, this.sideChats);
       await this.notices.start();
@@ -210,6 +220,7 @@ class PikoRuntime {
       this.main.attachMemory(this.wiki);
       await this.tasks.recoverDeletions();
       harness.resume();
+      await this.assistants.recoverDeletions();
       this.posts.start();
       this.tasks.start();
       await this.memory.start();
@@ -222,10 +233,15 @@ class PikoRuntime {
     }
   }
 
-  async session(id = ROOT_CONVERSATION_ID): Promise<DurableChatSession> {
+  async session(id = ROOT_CONVERSATION_ID, allowDeleting = false): Promise<DurableChatSession> {
     if (this.closing) throw new Error("Piko is shutting down.");
     if (id !== ROOT_CONVERSATION_ID)
-      await this.harness.commit((tx) => requireSideChat(tx, String(id)), ctx);
+      await this.harness.commit(async tx => {
+        const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === id);
+        if (assistant) {
+          if (assistant.deleting && !allowDeleting) throw new AssistantError("Assistant is being deleted.", 409);
+        } else await requireSideChat(tx, String(id));
+      }, ctx);
     let opening = this.sessions.get(id);
     if (!opening) {
       opening = (async () => {
@@ -243,10 +259,10 @@ class PikoRuntime {
             if (this.closing) throw new Error("Piko is shutting down.");
             if (id !== ROOT_CONVERSATION_ID)
               await this.harness.commit(async (tx) => {
-                if (
-                  (await requireSideChat(tx, String(id))).metadata
-                    .archivedAt !== null
-                )
+                const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === id);
+                if (assistant) {
+                  if (assistant.deleting) throw new AssistantError("Assistant is being deleted.", 409);
+                } else if ((await requireSideChat(tx, String(id))).metadata.archivedAt !== null)
                   throw new SideChatError("This side chat is archived.", 409);
               }, ctx);
           },
@@ -272,6 +288,10 @@ class PikoRuntime {
       (tx) => requireSideChat(tx, value),
       ctx,
     );
+    return this.session(id);
+  }
+  async assistantSession(value: string): Promise<DurableChatSession> {
+    const id = await this.harness.commit(async tx => (await requireAssistant(tx, value)).conversationId as ConversationId, ctx);
     return this.session(id);
   }
   tasksService() {
@@ -378,6 +398,7 @@ class PikoRuntime {
         await this.retention?.close();
         await this.posts?.close();
         await this.sideChats?.close();
+        await this.assistants?.close();
         await this.notices?.close();
         await this.tasks?.close();
         await Promise.allSettled(
@@ -427,6 +448,14 @@ export function createPiRuntime(
     posts: async () => (await get()).postsService(),
     subagents: async () => (await get()).subagentsService(),
     skill: async name => (await get()).skill(name),
+    assistants: {
+      list: async () => (await get()).assistants.list(),
+      detail: async id => (await get()).assistants.detail(id),
+      create: async (requestId, draft) => (await get()).assistants.create(requestId, draft),
+      update: async (id, draft) => (await get()).assistants.update(id, draft),
+      remove: async id => (await get()).assistants.remove(id),
+      session: async id => (await get()).assistantSession(id),
+    },
     sideChats: {
       list: async () => (await get()).sideChats.list(),
       create: async requestId => (await get()).sideChats.create(requestId),

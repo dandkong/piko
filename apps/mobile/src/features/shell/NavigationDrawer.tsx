@@ -14,8 +14,9 @@ import { drawerLayout, radii, useTheme, useThemeStyles, type ThemeColors, type T
 import { IconButton } from "../../components/IconButton";
 import { TactilePressable } from "../../components/TactilePressable";
 import { SideChatList, type SideChatActions } from "./SideChatList";
+import { AssistantList, type AssistantActions } from "./Assistants";
 
-type NavigationPanelProps = SideChatActions & {
+type NavigationPanelProps = SideChatActions & AssistantActions & {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   onOpenSettings?: () => void;
@@ -93,7 +94,7 @@ function NavigationPanel({
           {navigation.map(({ label, title, icon: Icon, hint }) => {
             const active =
               label === activeTab &&
-              !(label === "Chat" && sideChatActions.activeSideChatId);
+              !(label === "Chat" && (sideChatActions.activeSideChatId || sideChatActions.activeAssistantId));
             return (
               <TactilePressable
                 key={label}
@@ -122,6 +123,8 @@ function NavigationPanel({
 
         <View style={styles.divider} />
 
+        <AssistantList {...sideChatActions} />
+        <View style={styles.divider} />
         <SideChatList {...sideChatActions} />
       </ScrollView>
 

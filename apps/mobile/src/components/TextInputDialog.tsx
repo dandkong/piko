@@ -1,12 +1,9 @@
-import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View,
-  type TextStyle } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { FormInput } from "./FormInput";
 import { useDismissOnBack } from "../hooks/useDismissOnBack";
-import { radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../theme";
-import { TextButton } from "./TextButton";
+import { radii, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../theme";
+import { PrimaryTextButton, TextButton } from "./TextButton";
 import { useTranslation } from "../i18n";
-
-const webTextInputStyle = { outlineStyle: "none" } as unknown as TextStyle;
 
 export type TextInputDialogProps = {
   title: string;
@@ -34,31 +31,23 @@ export function TextInputDialog({ visible, ...props }: TextInputDialogProps & { 
 /** Reuse inside an existing Modal when a menu transitions into an input without stacking native modals. */
 export function TextInputDialogContent({ title, inputLabel = title, value, onChangeText, onConfirm, onCancel,
   busy = false, disabled = false, error, maxLength, placeholder, confirmLabel, testID }: TextInputDialogProps) {
-  const { colors } = useTheme();
   const { t } = useTranslation();
   const styles = useThemeStyles(createStyles);
   const canConfirm = !busy && !disabled && !!value.trim();
-  const [focused, setFocused] = useState(false);
   useDismissOnBack(true, () => { if (!busy) onCancel(); }, { capture: true });
   return <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : Platform.OS === "android" ? "height" : undefined}>
     <Pressable accessibilityRole="button" accessibilityLabel={t("common.closeDialog", { title })} disabled={busy}
       style={[StyleSheet.absoluteFill, styles.scrim]} onPress={onCancel} />
     <View role="dialog" accessibilityLabel={title} accessibilityViewIsModal testID={testID} style={styles.dialog}>
       <Text style={styles.title}>{title}</Text>
-      <View style={[styles.inputField, focused && styles.inputFieldFocused]}>
-        <TextInput accessibilityLabel={inputLabel} autoFocus value={value} onChangeText={onChangeText}
-          maxLength={maxLength} placeholder={placeholder} placeholderTextColor={colors.muted} editable={!busy && !disabled}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          style={[styles.input, Platform.OS === "web" && webTextInputStyle]}
-          returnKeyType="done" onSubmitEditing={() => { if (canConfirm) onConfirm(); }} />
-      </View>
+      <FormInput accessibilityLabel={inputLabel} autoFocus value={value} onChangeText={onChangeText}
+        maxLength={maxLength} placeholder={placeholder} editable={!busy && !disabled}
+        returnKeyType="done" onSubmitEditing={() => { if (canConfirm) onConfirm(); }} />
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
       <View style={styles.actions}>
         <TextButton label={t("common.cancelDialog", { title })} disabled={busy} onPress={onCancel}><Text style={styles.muted}>{t("common.cancel")}</Text></TextButton>
-        <TextButton label={t("common.confirmDialog", { title })} variant="primary" disabled={!canConfirm} onPress={onConfirm}>
-          <Text style={styles.text}>{busy ? t("common.saving") : confirmLabel ?? t("common.confirm")}</Text>
-        </TextButton>
+        <PrimaryTextButton label={t("common.confirmDialog", { title })} disabled={!canConfirm} onPress={onConfirm}
+          text={busy ? t("common.saving") : confirmLabel ?? t("common.confirm")} />
       </View>
     </View>
   </KeyboardAvoidingView>;
@@ -69,10 +58,7 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   scrim: { backgroundColor: colors.scrim },
   dialog: { width: "100%", maxWidth: 360, padding: 22, gap: 18, borderRadius: radii.card, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line },
   title: { color: colors.text, fontSize: 18, fontWeight: "600" },
-  inputField: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: radii.control, backgroundColor: colors.panel },
-  inputFieldFocused: { borderColor: colors.weak },
-  input: { minHeight: 46, paddingHorizontal: 12, color: colors.text, fontSize: 15 },
-  text: { color: colors.text, fontSize: 15 }, muted: { color: colors.muted, fontSize: 13 }, error: { color: colors.danger, fontSize: 13 },
+  muted: { color: colors.muted, fontSize: 13 }, error: { color: colors.danger, fontSize: 13 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   });
 }

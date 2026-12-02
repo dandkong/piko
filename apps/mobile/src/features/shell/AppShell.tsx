@@ -46,6 +46,7 @@ export function AppShell({
   onCloseMenu,
   wide,
   status,
+  identity,
   toastMessage,
   footerHeight,
   onHeaderHeightChange,
@@ -61,6 +62,7 @@ export function AppShell({
   onCloseMenu?: () => void;
   wide: boolean;
   status: string;
+  identity?: { name: string; emoji?: string };
   toastMessage?: FeedbackToastMessage;
   footerHeight: number;
   onHeaderHeightChange: (height: number) => void;
@@ -112,6 +114,7 @@ export function AppShell({
               <AgentHeader
                 topInset={insets.top}
                 status={status}
+                identity={identity}
                 onNameHeightChange={setNameHeight}
                 menuOpen={!!menuOpen}
                 onOpenMenu={desktop ? undefined : onOpenMenu}
@@ -180,6 +183,7 @@ function Mascot({ size }: { size: number }) {
 function AgentHeader({
   topInset,
   status,
+  identity,
   menuOpen,
   onOpenMenu,
   onNameHeightChange,
@@ -187,6 +191,7 @@ function AgentHeader({
 }: {
   topInset: number;
   status: string;
+  identity?: { name: string; emoji?: string };
   menuOpen: boolean;
   onOpenMenu?: () => void;
   onNameHeightChange: (height: number) => void;
@@ -213,10 +218,10 @@ function AgentHeader({
         </IconButton>
       )}
       <View pointerEvents="none" style={styles.identity}>
-        <Mascot size={identityLayout.mascotSize} />
+        {identity ? <View style={{ width: identityLayout.mascotSize, height: identityLayout.mascotSize, alignItems: "center", justifyContent: "center" }}><Text style={{ fontSize: 38 }}>{identity.emoji || "🤖"}</Text></View> : <Mascot size={identityLayout.mascotSize} />}
         <View style={styles.identitySlot}>
           <View testID="chat-identity-capsule" style={styles.identityCapsule}>
-            <Text style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>Piko</Text>
+            <Text testID="chat-identity-name" numberOfLines={1} style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>{identity?.name ?? "Piko"}</Text>
             {!!status && <Text
               testID="chat-activity-status"
               numberOfLines={1}

@@ -184,7 +184,7 @@ export function ChatComposer({
               strokeWidth={0}
             />
           ) : (
-            <ArrowUp size={22} strokeWidth={1.8} color={colors.text} />
+            <ArrowUp size={22} strokeWidth={1.8} color={colors.primaryForeground} />
           )}
         </IconButton>
       </View>

@@ -11,6 +11,7 @@ export type ThemeColors = {
   agentCard: string;
   embeddedCard: string;
   panel: string;
+  controlSurface: string;
   text: string;
   muted: string;
   weak: string;
@@ -18,6 +19,7 @@ export type ThemeColors = {
   lineStrong: string;
   blue: string;
   blueDark: string;
+  primaryForeground: string;
   danger: string;
   dangerSurface: string;
   codeSurface: string;
@@ -44,10 +46,11 @@ export type ThemeStateColors = {
 
 export const lightColors: ThemeColors = {
   canvas: "#FCFCFC",
-  card: "#FFFFFF",
+  card: "#FCFCFC",
   agentCard: "#F0F0F0",
   embeddedCard: "#F4F4F5",
   panel: "#FFFFFF",
+  controlSurface: "#F4F4F5",
   text: "#171717",
   muted: "#737373",
   weak: "#949494",
@@ -55,6 +58,7 @@ export const lightColors: ThemeColors = {
   lineStrong: "#CCCCCC",
   blue: "#D6E8FC",
   blueDark: "#267FC2",
+  primaryForeground: "#345575",
   danger: "#C94F4F",
   dangerSurface: "#FCEBEC",
   codeSurface: "#F4F4F5",
@@ -66,10 +70,11 @@ export const lightColors: ThemeColors = {
 
 export const darkColors: ThemeColors = {
   canvas: "#0C0C0C",
-  card: "#161616",
+  card: "#202020",
   agentCard: "#161616",
   embeddedCard: "#1F1F1F",
-  panel: "#202020",
+  panel: "#161616",
+  controlSurface: "#292929",
   text: "#F5F5F5",
   muted: "#A3A3A3",
   weak: "#858585",
@@ -77,6 +82,7 @@ export const darkColors: ThemeColors = {
   lineStrong: "#414141",
   blue: "#174E78",
   blueDark: "#72BFFF",
+  primaryForeground: "#C6DDF1",
   danger: "#F19A92",
   dangerSurface: "#382020",
   codeSurface: "#101010",
@@ -127,8 +133,8 @@ export const darkStateColors: ThemeStateColors = {
   hover: "#242424",
   pressed: "#303030",
   soft: "#1F1F1F",
-  softHover: "#242424",
-  softPressed: "#303030",
+  softHover: "#303030",
+  softPressed: "#383838",
   primaryHover: "#205B87",
   primaryPressed: "#124269",
   disabledOpacity: 0.6,

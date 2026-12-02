@@ -4,6 +4,7 @@ import {
   type Conversation,
   type Storage,
   type Harness,
+  type Tx,
   InboxDoc,
   configure as configureAgent,
 } from "@earendil-works/pi-durable";
@@ -22,7 +23,7 @@ import type {
 import { attachmentPrompt } from "../chat/input";
 import { CompactionExecutionError, ModelConfigurationError } from "./types";
 import { compactionResult } from "./compactions";
-import { registerInput } from "./input-origin";
+import { ASSISTANT_DELEGATION_PROMPT_PREFIX, assistantDelegationInput, registerInput } from "./input-origin";
 import { loadWorkspaceResources } from "./resources";
 import {
   requireAvailableModel,
@@ -179,7 +180,16 @@ export class DurableChatSession implements ChatSession {
   ) {
     if (requestId.startsWith("piko:"))
       throw new Error("Reserved input identity.");
-    const prompt = attachmentPrompt(text, attachments);
+    return this.submitInput(attachmentPrompt(text, attachments), requestId, source, attachments.length, whenBusy);
+  }
+
+  submitDelegation(task: string, requestId: string) {
+    if (!assistantDelegationInput(requestId)) throw new Error("Invalid delegation identity.");
+    // The model sees the origin too; the history uses typed metadata for the UI label.
+    return this.submitInput(ASSISTANT_DELEGATION_PROMPT_PREFIX + task, requestId, { channel: "app" }, 0, "followUp");
+  }
+
+  private submitInput(prompt: string, requestId: string, source: InputSource, attachmentCount: number, whenBusy: ChatSendMode) {
     return this.control.serial(async () => {
       this.control.assertInput();
       const existing = await this.submission(requestId);
@@ -192,27 +202,31 @@ export class DurableChatSession implements ChatSession {
       }
       await this.assertWritable();
       await this.requireCurrentAgent();
-      await this.conversation.commit(async (tx) => {
+      const draft = { type: "input" as const, content: prompt, requestId, whenBusy };
+      const recordOrigin = async (tx: Tx) => {
         (await tx.doc(Recovery, this.conversation.id)).interruption = "";
-        await registerInput(
-          tx,
-          requestId,
-          source,
-          false,
-          undefined,
-          this.conversation.id,
-        );
-      }, ctx);
-      const handle = await this.conversation.submit(
-        { type: "input", content: prompt, requestId, whenBusy },
-        ctx,
-      );
+        await registerInput(tx, requestId, source, false, undefined, this.conversation.id);
+      };
+      let handle;
+      if (assistantDelegationInput(requestId)) {
+        // Admit before the first table write; reacquire the handle after commit.
+        const id = await this.conversation.commit(async tx => {
+          const id = await this.conversation.admit(tx, draft);
+          await recordOrigin(tx);
+          return id;
+        }, ctx);
+        handle = await this.harness.submission(id, ctx);
+        if (!handle) throw new Error("Accepted assistant submission could not be loaded.");
+      } else {
+        await this.conversation.commit(recordOrigin, ctx);
+        handle = await this.conversation.submit(draft, ctx);
+      }
       this.control.running = true;
       const acceptedAt = Date.now();
       logInfo("conversation.input.accepted", {
         conversationId: String(this.conversation.id),
         channel: source.channel,
-        attachmentCount: attachments.length,
+        attachmentCount,
       });
       void handle
         .wait(ctx)

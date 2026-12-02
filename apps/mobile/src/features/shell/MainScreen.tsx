@@ -22,6 +22,8 @@ import { TasksTab } from "../tasks/TasksScreen";
 import { TaskExecutionPreviewPanel, type TaskExecutionPreviewTarget } from "../tasks/TaskExecutionPreviewPanel";
 import { DesktopSidebar, NavigationDrawer } from "./NavigationDrawer";
 import type { SideChatActions } from "./SideChatList";
+import { AssistantEditor, useAssistants, type AssistantActions } from "./Assistants";
+import { assistantId, assistantKey } from "../../../../../shared/assistants";
 import { SettingsSheet } from "../settings/SettingsSheet";
 import type { FeedbackTone, FeedbackToastMessage } from "../../components/FeedbackToast";
 import { errorMessage } from "../../api/errors";
@@ -60,6 +62,8 @@ export function MainScreen() {
   const desktop = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
   const drawerOpen = !desktop && menuOpen;
   const sides = useSideChats();
+  const assistants = useAssistants();
+  const [editingAssistant, setEditingAssistant] = useState<string>();
   const { playReplySound } = useReplySound();
   useConversationNotices(notice => {
     if (notice.type === "reply-completed") {
@@ -126,7 +130,7 @@ export function MainScreen() {
     }
   }, [sides.generateTitle, showToast, t]);
   const onSideChatRunEnd = useCallback((id: string, requestIds: readonly string[]) => {
-    if (sideChatsRef.current.find(chat => chat.id === id)?.title.trim()) return;
+    if (assistantId(id) !== undefined || sideChatsRef.current.find(chat => chat.id === id)?.title.trim()) return;
     void sides.generateTitle(id, requestIds, true).catch(() => {});
   }, [sides.generateTitle]);
   const removeChat = async (id: string) => {
@@ -134,7 +138,9 @@ export function MainScreen() {
     setDeletingSideChatId(id);
     setSelectedId(current => current === id ? undefined : current);
     try {
-      if (await sides.remove(id)) setVisited(current => current.filter(value => value !== id));
+      if (await sides.remove(id)) {
+        setVisited(current => current.filter(value => value !== id));
+      }
     } catch (cause) {
       showToast(errorMessage(cause, t("posts.deleteUnconfirmed"), t));
       void sides.refresh();
@@ -147,15 +153,23 @@ export function MainScreen() {
     if (!id || !activeChat.chat.deleted) return;
     setSelectedId(current => current === id ? undefined : current);
     setVisited(current => current.filter(value => value !== id));
-    void sides.refresh();
-  }, [activeChat?.id, activeChat?.chat.deleted, sides.refresh]);
-  const navigationActions: SideChatActions & {
+    if (assistantId(id) !== undefined) void assistants.refresh();
+    else void sides.refresh();
+  }, [activeChat?.id, activeChat?.chat.deleted, assistants.refresh, sides.refresh]);
+  const navigationActions: SideChatActions & AssistantActions & {
     activeTab: AppTab;
     onSelectTab: (value: AppTab) => void;
     onOpenSettings: () => void;
   } = {
     activeTab: tab,
-    activeSideChatId: tab === "Chat" ? selectedId : undefined,
+    activeSideChatId: tab === "Chat" && assistantId(selectedId) === undefined ? selectedId : undefined,
+    assistants: assistants.items,
+    activeAssistantId: tab === "Chat" ? assistantId(selectedId) : undefined,
+    assistantError: assistants.error,
+    onRefreshAssistants: () => void assistants.refresh(),
+    onSelectAssistant: id => selectChat(assistantKey(id)),
+    onCreateAssistant: () => { setMenuOpen(false); setEditingAssistant("new"); },
+    onEditAssistant: id => { setMenuOpen(false); setEditingAssistant(id); },
     onSelectTab: selectTab,
     sideChats: sides.items,
     unreadSideChatIds: sides.unreadIds,
@@ -192,7 +206,7 @@ export function MainScreen() {
           {...navigationActions}
           open={drawerOpen}
           onClose={() => setMenuOpen(false)}
-          covered={settingsOpen}
+          covered={settingsOpen || !!editingAssistant}
         />
       }
       sheet={
@@ -202,6 +216,7 @@ export function MainScreen() {
             onClose={() => setSettingsOpen(false)}
             onToast={showToast}
           />
+          {editingAssistant && <AssistantEditor key={editingAssistant} id={editingAssistant} onClose={() => setEditingAssistant(undefined)} onSaved={a => { setEditingAssistant(undefined); void assistants.refresh(); selectChat(assistantKey(a.id)); }} onDeleted={id => { const key = assistantKey(id); setEditingAssistant(undefined); setSelectedId(current => current === key ? undefined : current); setVisited(current => current.filter(value => value !== key)); void assistants.refresh(); }} />}
           <AttachmentPreviewPanel file={attachmentPreview} onClose={() => setAttachmentPreview(undefined)} />
           <PostPreviewPanel post={postPreview} onClose={() => setPostPreview(undefined)} />
           <TaskExecutionPreviewPanel target={executionPreview} onClose={() => setExecutionPreview(undefined)} />
@@ -211,6 +226,7 @@ export function MainScreen() {
           />
         </>
       }
+      identity={tab === "Chat" && assistantId(selectedId) !== undefined ? assistants.items.find(item => item.id === assistantId(selectedId)) : undefined}
       status={chat?.status ?? ""}
       footerHeight={footerHeight}
       onHeaderHeightChange={(value) => {

@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { API_URL, apiFetch, readJson, setApiUrl, setSessionToken, setUnauthorizedHandler } from "./client";
 import { clearSession, readSession, saveSession } from "./auth-storage";
 import { useLanguage } from "../i18n";
-import { radii, useTheme } from "../theme";
-import { TextButton } from "../components/TextButton";
+import { useTheme } from "../theme";
+import { FormInput } from "../components/FormInput";
+import { PrimaryTextButton } from "../components/TextButton";
 
 const LogoutContext = createContext<() => void>(() => {});
 export function useLogout() { return useContext(LogoutContext); }
@@ -60,11 +61,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return <View style={[styles.root, { backgroundColor: colors.canvas }]}>
     {state === "checking" ? <ActivityIndicator color={colors.text} /> : <View style={styles.form}>
       <Text style={[styles.title, { color: colors.text }]}>Piko</Text>
-      {Platform.OS !== "web" ? <TextInput value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder={zh ? "服务器地址" : "Server URL"} placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.line }]} /> : null}
-      <TextInput value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={zh ? "访问密钥" : "Access key"} placeholderTextColor={colors.muted} onSubmitEditing={() => void login()} style={[styles.input, { color: colors.text, borderColor: colors.line }]} />
+      {Platform.OS !== "web" ? <FormInput value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder={zh ? "服务器地址" : "Server URL"} /> : null}
+      <FormInput value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder={zh ? "访问密钥" : "Access key"} onSubmitEditing={() => void login()} />
       {error ? <Text style={{ color: colors.danger }}>{error}</Text> : null}
-      <TextButton label={zh ? "进入" : "Sign in"} variant="primary" disabled={busy || !key} onPress={() => void login()}><Text style={{ color: colors.text }}>{busy ? "…" : zh ? "进入" : "Sign in"}</Text></TextButton>
+      <PrimaryTextButton label={zh ? "进入" : "Sign in"} text={busy ? "…" : undefined} disabled={busy || !key} onPress={() => void login()} />
     </View>}
   </View>;
 }
-const styles = StyleSheet.create({ root: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }, form: { width: "100%", maxWidth: 360, gap: 16 }, title: { fontSize: 28, fontWeight: "600", textAlign: "center", marginBottom: 8 }, input: { minHeight: 48, borderWidth: 1, borderRadius: radii.control, paddingHorizontal: 14 } });
+const styles = StyleSheet.create({ root: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }, form: { width: "100%", maxWidth: 360, gap: 16 }, title: { fontSize: 28, fontWeight: "600", textAlign: "center", marginBottom: 8 } });

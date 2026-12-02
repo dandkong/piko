@@ -16,7 +16,8 @@ import { runtimePaths } from "./config/paths";
 import { Recovery } from "./conversation-docs";
 import { prepareRestart } from "./subagents/recovery";
 import { subagentIds } from "./subagents/queries";
-import { sideChatScope } from "./background";
+import { childScope, sideChatScope } from "./background";
+import { AssistantDefinitions } from "./assistants";
 import { initializeTaskAgent, markTaskInterrupted } from "./tasks/agent";
 import { initializeDelegation } from "./subagents/delegations";
 import { initializeAgentResources, workspaceAgentResources } from "./agents/resources";
@@ -100,9 +101,20 @@ export async function openRuntime(
         );
     }
     const chats = await harness.commit((tx) => sideChats(tx), ctx);
+    const assistants = await harness.commit(async tx => {
+      const directory = await tx.doc(AssistantDefinitions);
+      const present = [];
+      for (const item of directory.items) {
+        if (await tx.conversation(item.conversationId as ConversationId)) present.push({ ...item });
+        else if (!item.deleting) throw new Error("Assistant conversation is missing.");
+      }
+      directory.items = present;
+      return present.map(item => ({ ...item }));
+    }, ctx);
     const chatIds = [
       ROOT_CONVERSATION_ID,
       ...chats.map((chat) => Number(chat.id) as ConversationId),
+      ...assistants.map((item) => item.conversationId as ConversationId),
     ];
     const interrupted: ConversationId[] = [];
     for (const id of chatIds) {
@@ -121,7 +133,9 @@ export async function openRuntime(
     await harness.commit(async (tx) => {
       const files = new TaskFiles(paths.workspace);
       for (const owner of chatIds) {
-        await initializeAgentResources(tx, owner, workspaceAgentResources(paths.workspace));
+        await initializeAgentResources(tx, owner, assistants.some(item => item.conversationId === owner)
+          ? { core: false, guidance: true, memory: [], skills: "workspace" }
+          : workspaceAgentResources(paths.workspace));
         for (const id of await subagentIds(tx, owner)) {
           if (!(await initializeTaskAgent(tx, id, files))) await initializeDelegation(tx, id);
         }
@@ -139,6 +153,17 @@ export async function openRuntime(
           ...sideChatScope(rootAgent),
           instructions: SIDE_CHAT_INSTRUCTIONS,
         });
+      for (const item of assistants) {
+        const id = item.conversationId as ConversationId;
+        await configure(tx, id, {
+          cwd: paths.workspace,
+          ...(preferred && selected && {
+            model: { provider: selected.provider, modelId: selected.id },
+            thinkingLevel: preferred.thinking ?? "off",
+          }),
+          ...childScope(rootAgent),
+        });
+      }
       for (const id of interrupted) {
         (await tx.doc(Recovery, id)).interruption =
           "The previous work was interrupted by a server restart. Please resend if needed.";

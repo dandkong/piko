@@ -1,10 +1,11 @@
 import { readFile, readdir, realpath, lstat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { defineExtension, section } from "@earendil-works/pi-durable";
+import { defineExtension, ROOT_CONVERSATION_ID, section } from "@earendil-works/pi-durable";
 import { isWithin, readGuidance, type WorkspacePaths } from "../workspace";
 import { AgentResources, NO_AGENT_RESOURCES, workspaceAgentResources, type AgentResourcePolicy } from "./agents/resources";
 import type { WorkspaceSkillDetail } from "./types";
 import { logWarn } from "../logging";
+import { AssistantDefinitions } from "./assistants";
 
 export type WorkspaceSkill = {
   name: string;
@@ -198,6 +199,12 @@ export function createWorkspaceResources(paths: WorkspacePaths) {
         const date = new Date().toLocaleDateString("en-CA", { timeZone });
         return `Current date: ${date}
 Time zone: ${timeZone}`;
+      }),
+      section("assistant_identity", async (input, context) => {
+        if (input.conversationId === ROOT_CONVERSATION_ID) return "";
+        const directory = await input.read.snapshot(AssistantDefinitions, context);
+        const assistant = directory?.items.find(item => item.conversationId === input.conversationId && !item.deleting);
+        return assistant ? `You are the Piko assistant named ${escape(JSON.stringify(assistant.name))}. Users can speak with you directly; Piko may also send delegated work to this conversation.` : "";
       }),
       section("workspace_resources", async (input, context) => {
         const policy = (await input.read.snapshot(AgentResources, input.conversationId, context))?.policy ?? NO_AGENT_RESOURCES;

@@ -20,10 +20,14 @@ export async function chatRequest(
     /^\/api\/side-chats\/([^/]+)(\/chat(?:\/history|\/events|\/stop)?)$/.exec(
       url.pathname,
     );
-  const path = side ? `/api${side[2]}` : url.pathname;
+  const assistant =
+    /^\/api\/assistants\/([^/]+)(\/chat(?:\/history|\/events|\/stop)?)$/.exec(
+      url.pathname,
+    );
+  const path = side ? `/api${side[2]}` : assistant ? `/api${assistant[2]}` : url.pathname;
   if (!/^\/api\/chat(?:\/history|\/events|\/stop)?$/.test(path))
     return undefined;
-  const conversations = side ? await chats.side(side[1]!) : chats.main;
+  const conversations = side ? await chats.side(side[1]!) : assistant ? await chats.assistant(assistant[1]!) : chats.main;
   if (request.method === "GET" && path === "/api/chat")
     return json(await conversations.snapshot({ limit: CHAT_PAGE_SIZE }));
   if (request.method === "GET" && path === "/api/chat/history") {

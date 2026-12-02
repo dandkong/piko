@@ -99,6 +99,17 @@ export class StorageMaintenance {
     return { ...plan, id, retired };
   }
 
+  /** Caller must resolve the id from the assistant directory, never from a public conversation id. */
+  async planAssistant(id: number): Promise<StorageDeletionPlan> {
+    if (!Number.isSafeInteger(id) || id <= ROOT_CONVERSATION_ID) throw new StorageDeletionBlocked("Invalid assistant conversation.");
+    const graph = await this.graph();
+    const owner = graph.conversations.find(row => row.id === id);
+    if (!owner) return { conversations: [], tasks: [], documents: [], entries: [] };
+    if (owner.owner_conversation_id !== null || owner.owner_task_id !== null || owner.parent !== null)
+      throw new StorageDeletionBlocked("Assistant conversation ownership is invalid.");
+    return this.owned(graph, [id]);
+  }
+
   async planTask(taskId: string, executionConversations: readonly number[], preserveRequestId: string): Promise<TaskStorageDeletion> {
     const graph = await this.graph();
     const plan = await this.owned(graph, executionConversations, this.jobTasks(graph, executionConversations));
@@ -241,6 +252,9 @@ export class StorageMaintenance {
         return this.planSideChat(value);
       }, true);
     });
+  }
+  eraseAssistant(harness: Harness, id: number) {
+    return this.serial(() => this.erasePlan(harness, () => this.planAssistant(id), true));
   }
   eraseTask(harness: Harness, taskId: string, executionConversations: readonly number[], preserveRequestId: string) {
     return this.serial(() => this.erasePlan(harness, () => this.planTask(taskId, executionConversations, preserveRequestId), true));

@@ -1,7 +1,7 @@
 import type { Cursor, EntryId, EntryRecord, Session, Storage, ConversationId, Tx } from "@earendil-works/pi-durable";
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { internalInput } from "./input-origin";
+import { assistantDelegationInput, internalInput, visibleInputText } from "./input-origin";
 import { CHAT_PAGE_SIZE, type HistoryPage, type Message, type MessageAttachment } from "../../shared/chat";
 import { detectExtension, isSnapshotId } from "../attachments/store";
 import { PREVIEW_EXCERPT_MAX_CHARS } from "../domain/text-limits";
@@ -104,10 +104,11 @@ export function projectPiHistory(
       for (const message of entry.model ?? []) {
         if (message.role !== "user" && message.role !== "assistant") continue;
         const raw = messageText(message.content);
-        const { text, attachments } = message.role === "user" ? splitAttachments(raw) : { text: raw };
         const requestId = message.role === "user" ? inputs.get(entry.id) : undefined;
+        const { text, attachments } = assistantDelegationInput(requestId) ? { text: visibleInputText(raw, requestId) }
+          : message.role === "user" ? splitAttachments(raw) : { text: raw };
         if (text.trim() || attachments?.length) messages.push({ id: String(entry.id), role: message.role, content: text,
-          createdAt: message.timestamp, ...(requestId && { requestId }), ...(attachments && { attachments }) });
+          createdAt: message.timestamp, ...(requestId && { requestId }), ...(assistantDelegationInput(requestId) && { delegatedBy: "piko" as const }), ...(attachments && { attachments }) });
       }
     }
   }

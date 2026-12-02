@@ -8,7 +8,7 @@ import { ReplySoundSection } from "./ReplySoundSection";
 import { SettingsSection } from "./SettingsSection";
 import { useLanguage, useTranslation } from "../../i18n";
 import { useLogout } from "../../api/AuthGate";
-import { TextButton } from "../../components/TextButton";
+import { DangerTextButton } from "../../components/TextButton";
 import type { FeedbackTone } from "../../components/FeedbackToast";
 import type { ModelSelection, ThinkingLevel } from "../../../../../shared/runtime";
 import type { ModelSettingsSnapshot, SaveModelSettings } from "../../../../../shared/settings";
@@ -136,7 +136,7 @@ export function SettingsSheet({ open, onClose, onToast }: {
       snapshot={data}
       onChange={(main, background, backgroundThinking) => void update(main, background, backgroundThinking)}
     /> : null}
-    <View style={{ marginHorizontal: 20 }}><TextButton label={language === "zh-CN" ? "退出登录" : "Sign out"} onPress={logout}><Text style={{ color: colors.text }}>{language === "zh-CN" ? "退出登录" : "Sign out"}</Text></TextButton></View>
+    <View style={{ marginHorizontal: 20 }}><DangerTextButton label={language === "zh-CN" ? "退出登录" : "Sign out"} onPress={logout} /></View>
     </View> : null}
   </FloatingPanel>;
 }

@@ -37,7 +37,7 @@ import {
 } from "./pi-history";
 import { PiMessageEvents } from "./pi-events";
 import { latestSideChatReply } from "./side-chat-reply";
-import { internalInput } from "./input-origin";
+import { assistantDelegationInput, internalInput, visibleInputText } from "./input-origin";
 import type { WorkspaceModelConfig } from "./model-config";
 import { Recovery } from "./conversation-docs";
 import { logError, logInfo, logWarn } from "../logging";
@@ -656,7 +656,8 @@ export class ConversationView {
           const input = await this.storage.submission(item.id, ctx);
           if (await internalInput(tx, input?.requestId, this.conversation.id))
             continue;
-          const projected = splitAttachments(messageText(item.content));
+          const text = messageText(item.content);
+          const projected = assistantDelegationInput(input?.requestId) ? { text: visibleInputText(text, input?.requestId) } : splitAttachments(text);
           queued.push({
             id: `input-${item.id}`,
             role: "user",
@@ -664,6 +665,7 @@ export class ConversationView {
             createdAt: 0,
             ...(projected.attachments && { attachments: projected.attachments }),
             ...(input?.requestId && { requestId: input.requestId }),
+            ...(assistantDelegationInput(input?.requestId) && { delegatedBy: "piko" as const }),
           });
         }
       const recovery = await tx.doc(Recovery, this.conversation.id);

@@ -27,6 +27,7 @@
 | [助手工作区](features/workspace.md) | 指导、记忆、技能与资源加载 |
 | [会话事件与实时活动](features/conversation-events.md) | 运行时事实、SSE 契约、头像状态和 Telegram 有序呈现 |
 | [旁聊](features/side-chats.md) | 独立聊天、管理与删除边界 |
+| [助手](features/assistants.md) | 独立身份、长期对话与主聊委派 |
 | [后台工作](features/background-subagents.md) | 委派、结果回传和恢复 |
 | [Agent 构建与后台执行](features/agent-composition.md) | Agent 配置、资源策略、原生 fork 和公共执行边界 |
 | [任务与执行记录](features/tasks.md) | 手动/定时任务、执行记录、归档与恢复 |

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { StyleSheet, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
-import { radii } from "../theme";
+import { StyleSheet, Text, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
+import { radii, useTheme } from "../theme";
 import { TactilePressable, type PressableVariant } from "./TactilePressable";
 
 type Props = {
@@ -49,7 +49,22 @@ export function TextButton({
   );
 }
 
+/** Submit or confirm the main non-destructive action in a surface. */
+export function PrimaryTextButton({ text, ...props }: Omit<Props, "children" | "variant"> & { text?: string }) {
+  const { colors } = useTheme();
+  return <TextButton {...props} variant="primary">
+    <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{text ?? props.label}</Text>
+  </TextButton>;
+}
+
+/** Destructive settings action: red label on the standard neutral button. */
+export function DangerTextButton(props: Omit<Props, "children" | "variant">) {
+  const { colors } = useTheme();
+  return <TextButton {...props}><Text style={{ color: colors.danger }}>{props.label}</Text></TextButton>;
+}
+
 const styles = StyleSheet.create({
+  primaryText: { fontSize: 14, fontWeight: "500" },
   face: {
     minHeight: 36,
     flexDirection: "row",

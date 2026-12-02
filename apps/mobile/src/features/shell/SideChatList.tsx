@@ -1,15 +1,13 @@
-import { Trash2, MoreVertical, Pencil, RefreshCw } from "lucide-react-native";
+import { Trash2, Pencil, RefreshCw } from "lucide-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { Modal, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { DEFAULT_SIDE_CHAT_TITLE, SIDE_CHAT_TITLE_LIMIT, type SideChat } from "../../../../../shared/side-chats";
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
 import { TextInputDialogContent } from "../../components/TextInputDialog";
 import { AnchoredMenuContent } from "../../components/AnchoredMenu";
-import { rowMenuStatus, rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
-import { TactilePressable } from "../../components/TactilePressable";
+import { ConversationNavRow } from "./ConversationNavRow";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
-import { controlSizes, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
+import { useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useTranslation } from "../../i18n";
 
@@ -67,28 +65,14 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
       const title = chat.title.trim() || DEFAULT_SIDE_CHAT_TITLE;
       const pending = deletingSideChatId === chat.id;
       const active = activeSideChatId === chat.id;
-      const status = pending ? undefined : chat.busy ? "running" : unreadSideChatIds?.has(chat.id) ? "unread" : undefined;
       const label = t("side.open", { title });
-      return <TactileListRow key={chat.id} surfaceVariant="compact" selected={active} style={styles.row}>
-        <TactilePressable accessibilityRole="button" accessibilityLabel={status ? `${label} · ${t(status === "running" ? "side.running" : "side.unread")}` : label} accessibilityState={{ selected: active }}
-          disabled={pending} onPress={() => onSelectSideChat?.(chat.id)} variant="plain" selected={active} stateFill={false} scaleTo={1}
-          style={styles.titleHit} faceStyle={styles.titleRow} testID={`side-chat-${chat.id}`}>
-          <Text numberOfLines={1} style={[styles.text, styles.titleText]}>{title}</Text>
-        </TactilePressable>
-        <View style={styles.trailing}>
-          <View {...rowMenuStatus} pointerEvents="none" style={styles.statusSlot}>
-            {status === "running" ? <RunningDot color={colors.muted} /> : status === "unread" ?
-              <View testID="side-chat-unread-dot" style={[dotStyle, { backgroundColor: colors.blueDark }]} /> : null}
-          </View>
-          <View {...rowMenuTrigger} collapsable={false} style={styles.menuSlot} ref={node => { if (node) anchors.current.set(chat.id, node); else anchors.current.delete(chat.id); }}>
-            <TactilePressable accessibilityRole="button" accessibilityLabel={t("side.menu", { title })} accessibilityHint={t("side.menuHint")}
-              accessibilityState={{ expanded: menu?.chat.id === chat.id }} disabled={pending} testID="side-chat-menu-button"
-              onPress={() => openMenu(chat)} scaleTo={0.94} stateFill={false} style={styles.menuHit} faceStyle={styles.menuFace} variant="plain">
-              <MoreVertical size={20} strokeWidth={1.8} color={colors.muted} />
-            </TactilePressable>
-          </View>
-        </View>
-      </TactileListRow>;
+      return <ConversationNavRow key={chat.id} title={title} selected={active} disabled={pending}
+        label={label}
+        onPress={() => onSelectSideChat?.(chat.id)} testID={`side-chat-${chat.id}`}
+        busy={chat.busy} unread={unreadSideChatIds?.has(chat.id)} statusTestID="side-chat"
+        menuRef={node => { if (node) anchors.current.set(chat.id, node); else anchors.current.delete(chat.id); }}
+        menuLabel={t("side.menu", { title })} menuHint={t("side.menuHint")} menuOpen={menu?.chat.id === chat.id}
+        menuTestID="side-chat-menu-button" onMenu={() => openMenu(chat)} />;
     })}
     <Modal transparent visible={!!menu || !!deleting || !!rename} animationType="fade" onRequestClose={() => { if (!deleting && !rename?.busy) dismiss(); }}>
       {rename ? <TextInputDialogContent
@@ -146,29 +130,9 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
     </Modal>
   </View>;
 }
-const dotStyle = { width: 7, height: 7, borderRadius: 4, flexShrink: 0 } as const;
-
-function RunningDot({ color }: { color: string }) {
-  const opacity = useSharedValue(1);
-  useEffect(() => {
-    opacity.value = withRepeat(withTiming(0.35, { duration: 725 }), -1, true);
-    return () => { cancelAnimation(opacity); };
-  }, [opacity]);
-  const animated = useAnimatedStyle(() => ({ opacity: opacity.value }));
-  return <Animated.View testID="side-chat-running-dot" style={[dotStyle, { backgroundColor: color }, animated]} />;
-}
-
 function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   return StyleSheet.create({
-  list: { gap: 2 }, row: { minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 0 },
-  titleHit: { flex: 1, minWidth: 0, alignSelf: "stretch" },
-  titleRow: { flex: 1, alignSelf: "stretch", minHeight: 44, paddingLeft: 10, paddingRight: 2, flexDirection: "row", gap: 4, alignItems: "center", borderRadius: radii.control },
-  trailing: { flexDirection: "row", alignItems: "stretch" },
-  statusSlot: { width: 14, flexShrink: 0, alignItems: "center", justifyContent: "center" },
-  titleText: { flex: 1, minWidth: 0 },
-  menuSlot: { width: controlSizes.sm, alignItems: "center", justifyContent: "center" },
-  menuHit: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
-  menuFace: { width: controlSizes.sm, height: controlSizes.sm, alignSelf: "center", borderRadius: controlSizes.sm / 2, alignItems: "center", justifyContent: "center" },
-  text: { color: colors.text, fontSize: 15 }, muted: { color: colors.muted, fontSize: 13 }, error: { color: colors.danger, fontSize: 13, padding: 12 },
+  list: { gap: 2 },
+  muted: { color: colors.muted, fontSize: 13 },
   });
 }

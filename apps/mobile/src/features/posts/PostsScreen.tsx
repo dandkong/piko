@@ -196,8 +196,8 @@ export function PostsTab({ topInset, bottomInset, onPreview, onToast, onDeleted,
     <ScreenHeader title={t("posts.title")} action={<View style={styles.headerActions}>
       <IconButton label={t("posts.generate")} hint={t("posts.generateHint")} onPress={() => void startGeneration()}
         disabled={generating} accessibilityState={{ busy: generating }} testID="generate-post-button" variant="primary">
-        {generating ? <ActivityIndicator size="small" color={colors.text} />
-          : <Sparkles size={19} strokeWidth={1.8} color={colors.text} />}
+        {generating ? <ActivityIndicator size="small" color={colors.primaryForeground} />
+          : <Sparkles size={19} strokeWidth={1.8} color={colors.primaryForeground} />}
       </IconButton>
       <IconButton label={t("posts.refresh")} onPress={() => void refresh()} testID="refresh-posts-button">
         <RefreshCw size={19} strokeWidth={1.8} color={colors.text} />

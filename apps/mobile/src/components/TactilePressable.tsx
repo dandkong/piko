@@ -177,7 +177,7 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     borderColor: colors.line,
   },
   soft: {
-    backgroundColor: stateColors.soft,
+    backgroundColor: colors.controlSurface,
   },
   plain: {
     backgroundColor: "transparent",

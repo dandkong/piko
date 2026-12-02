@@ -13,6 +13,8 @@ import { PostError } from "./domain/posts";
 import { chatRequest } from "./chat/http";
 import { noticesStream } from "./chat/notices-stream";
 import { sideChatRequest } from "./side-chats/http";
+import { assistantRequest } from "./assistants/http";
+import { AssistantError } from "./runtime/assistants";
 import { attachmentRequest } from "./attachments/http";
 import { sentAttachmentRequest } from "./attachments/sent-http";
 import type { AttachmentStore } from "./attachments/store";
@@ -68,7 +70,7 @@ export function createApp({
         new Response(null, {
           status: 204,
           headers: {
-            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": "Accept, Content-Type, Authorization, X-Piko-Client",
           },
         }),
@@ -94,6 +96,7 @@ export function createApp({
         (await postRequest(request, runtime, config.maxRequestBytes)) ??
         (await settingsRequest(request, runtime)) ??
         (await sideChatRequest(request, runtime, id => chats.forget(id))) ??
+        (await assistantRequest(request, runtime, config.maxRequestBytes, id => chats.forgetAssistant(id))) ??
         (await attachmentRequest(request, attachments)) ??
         (await sentAttachmentRequest(request, attachments)) ??
         (await artifactRequest(request, artifacts)) ??
@@ -126,7 +129,7 @@ export function createApp({
       const status =
         error instanceof HttpError ||
         error instanceof AssistantTaskError || error instanceof PostError ||
-        error instanceof SideChatError || error instanceof ModelConfigurationError || error instanceof StorageDeletionBlocked
+        error instanceof SideChatError || error instanceof AssistantError || error instanceof ModelConfigurationError || error instanceof StorageDeletionBlocked
           ? error.status
           : error instanceof RuntimeBusyError
             ? 409

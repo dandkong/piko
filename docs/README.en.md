@@ -18,6 +18,6 @@ The configuration guide covers getting started; the [detailed configuration refe
 The following references are in Chinese:
 
 - [Product](design/PRODUCT.md), [architecture](design/ARCHITECTURE.md) and [interaction](design/INTERACTION.md) agreements.
-- [Feature index](README.md#功能说明), covering chat, side chats, background work, tasks, Telegram, attachments, posts, artifacts and settings.
+- [Feature index](README.md#功能说明), covering chat, side chats, assistants, background work, tasks, Telegram, attachments, posts, artifacts and settings.
 - [Operations index](README.md#配置与运维), covering configuration, runtime, deployment, storage and logging.
 - [Repository coding instructions](../AGENTS.md).

@@ -1,4 +1,5 @@
 import type { SideChat } from "../../shared/side-chats";
+import type { AssistantDraft, AssistantSummary, AssistantDetail } from "../../shared/assistants";
 import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult } from "../../shared/settings";
 import type { ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
 import type { CompactionEvent, CompactionResult, RuntimeDescription, RuntimeSelection } from "../../shared/runtime";
@@ -94,9 +95,19 @@ export interface SideChatsRuntime {
     remove(id: string): Promise<void>;
   };
 }
+export interface AssistantsRuntime {
+  assistants: {
+    list(): Promise<AssistantSummary[]>;
+    detail(id: string): Promise<AssistantDetail>;
+    create(requestId: string, draft: AssistantDraft): Promise<AssistantDetail>;
+    update(id: string, draft: AssistantDraft): Promise<AssistantDetail>;
+    remove(id: string): Promise<void>;
+    session(id: string): Promise<ChatSession>;
+  };
+}
 /** The application composition root owns one runtime and its lifecycle. */
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
-  WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime {
+  WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
   subscribeConversationNotices(listener: (notice: import("../../shared/conversation-notices").ConversationNotice) => void): Promise<() => void>;
   dispose(): Promise<void>;
 }

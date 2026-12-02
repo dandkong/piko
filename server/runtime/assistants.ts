@@ -1,0 +1,119 @@
+import { createHash, randomUUID } from "node:crypto";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
+import { childScope } from "./background";
+import { setAgentResources } from "./agents/resources";
+import type { StorageMaintenance } from "./storage-maintenance";
+
+export type AssistantRecord = AssistantSummary & { conversationId: number; deleting?: boolean };
+export const AssistantDefinitions = defineDoc<{ items: AssistantRecord[] }>({
+  kind: "piko.assistants", version: 1, scope: "session",
+  checkpointWhen: () => false, initial: () => ({ items: [] }),
+});
+export const AssistantCreates = defineDocFamily<{ hash: string; id: string }, null>({
+  kind: "piko.assistant-creates", version: 1, scope: "session", family: true,
+  checkpointWhen: () => false, initial: () => ({ hash: "", id: "" }),
+});
+export class AssistantError extends Error {
+  constructor(message: string, readonly status = 404) { super(message); }
+}
+export function validateAssistantDraft(value: unknown): AssistantDraft {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new AssistantError("Invalid assistant form.", 422);
+  const input = value as Record<string, unknown>;
+  if (typeof input.name !== "string" || !input.name.trim() || input.name.length > ASSISTANT_NAME_LIMIT ||
+      typeof input.description !== "string" || input.description.length > ASSISTANT_DESCRIPTION_LIMIT ||
+      typeof input.instructions !== "string" || input.instructions.length > ASSISTANT_INSTRUCTIONS_LIMIT ||
+      (input.emoji !== undefined && (typeof input.emoji !== "string" || !(ASSISTANT_EMOJIS as readonly string[]).includes(input.emoji))))
+    throw new AssistantError("Invalid assistant form.", 422);
+  return { name: input.name, description: input.description, instructions: input.instructions, ...(input.emoji === undefined ? {} : { emoji: input.emoji as string }) };
+}
+export async function requireAssistant(tx: Tx, id: string, includeDeleting = false): Promise<AssistantRecord> {
+  const item = (await tx.doc(AssistantDefinitions)).items.find(item => item.id === id);
+  if (!item || (!includeDeleting && item.deleting)) throw new AssistantError("Assistant not found.");
+  return item;
+}
+export function assistantSummary(item: AssistantRecord): AssistantSummary {
+  return { id: item.id, name: item.name, description: item.description, ...(item.emoji === undefined ? {} : { emoji: item.emoji }) };
+}
+/** Product directory and native conversation lifecycle. */
+export class Assistants {
+  private deletionLine: Promise<unknown> = Promise.resolve();
+  constructor(
+    private readonly harness: Harness,
+    private readonly workspace: string,
+    private readonly rootAgent: () => Promise<Agent>,
+    private readonly maintenance: StorageMaintenance,
+    private readonly session: (id: ConversationId, allowDeleting: boolean) => Promise<{ remove(operation: () => Promise<void>): Promise<void> }>,
+    private readonly forget: (id: ConversationId) => Promise<void>,
+  ) {}
+  async list(): Promise<AssistantSummary[]> {
+    return this.harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.map(assistantSummary), ctx);
+  }
+  async detail(id: string): Promise<AssistantDetail> {
+    return this.harness.commit(async tx => {
+      const item = await requireAssistant(tx, id, true);
+      const agent = await tx.doc(AgentDoc, item.conversationId as ConversationId);
+      return { ...assistantSummary(item), instructions: agent.instructions ?? "" };
+    }, ctx);
+  }
+  async create(requestId: string, input: unknown): Promise<AssistantDetail> {
+    const draft = validateAssistantDraft(input);
+    const hash = createHash("sha256").update(JSON.stringify(draft)).digest("hex");
+    const root = await this.rootAgent();
+    return this.harness.commit(async tx => {
+      const receipt = await tx.doc(AssistantCreates, requestId, null);
+      if (receipt.id) {
+        if (receipt.hash !== hash) throw new AssistantError("Request ID already used with different content.", 409);
+        const item = await requireAssistant(tx, receipt.id);
+        const agent = await tx.doc(AgentDoc, item.conversationId as ConversationId);
+        return { ...assistantSummary(item), instructions: agent.instructions ?? "" };
+      }
+      const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
+      await configure(tx, conversation.id, { cwd: this.workspace, model: root.model, thinkingLevel: root.thinkingLevel, ...childScope(root), instructions: draft.instructions });
+      await setAgentResources(tx, conversation.id, { core: false, guidance: true, memory: [], skills: "workspace" });
+      const item: AssistantRecord = { id: randomUUID(), name: draft.name, description: draft.description, ...(draft.emoji === undefined ? {} : { emoji: draft.emoji }), conversationId: Number(conversation.id) };
+      (await tx.doc(AssistantDefinitions)).items.push(item);
+      receipt.id = item.id; receipt.hash = hash;
+      return { ...assistantSummary(item), instructions: draft.instructions };
+    }, ctx);
+  }
+  async update(id: string, input: unknown): Promise<AssistantDetail> {
+    const draft = validateAssistantDraft(input);
+    return this.harness.commit(async tx => {
+      const item = await requireAssistant(tx, id);
+      item.name = draft.name; item.description = draft.description;
+      if (draft.emoji === undefined) delete item.emoji; else item.emoji = draft.emoji;
+      await configure(tx, item.conversationId as ConversationId, { instructions: draft.instructions });
+      return { ...assistantSummary(item), instructions: draft.instructions };
+    }, ctx);
+  }
+  remove(id: string): Promise<void> {
+    const operation = this.deletionLine.catch(() => {}).then(async () => {
+      const conversationId = await this.harness.commit(async tx =>
+        (await requireAssistant(tx, id, true)).conversationId as ConversationId, ctx);
+      const native = await this.harness.conversation(conversationId, ctx);
+      // Open before closing admission; a prior deletion attempt may have disposed the cached session.
+      const session = native ? await this.session(conversationId, true) : undefined;
+      await this.harness.commit(async tx => { (await requireAssistant(tx, id, true)).deleting = true; }, ctx);
+      try {
+        const purge = async () => { await this.maintenance.eraseAssistant(this.harness, conversationId); };
+        if (session) await session.remove(purge); else await purge();
+      } finally {
+        await this.forget(conversationId);
+      }
+      await this.maintenance.compact(this.harness);
+      await this.harness.commit(async tx => {
+        const directory = await tx.doc(AssistantDefinitions);
+        directory.items = directory.items.filter(value => value.id !== id);
+      }, ctx);
+    });
+    this.deletionLine = operation;
+    return operation;
+  }
+  async recoverDeletions() {
+    const ids = await this.harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.filter(item => item.deleting).map(item => item.id), ctx);
+    for (const id of ids) await this.remove(id);
+  }
+  async close() { await this.deletionLine.catch(() => {}); }
+}
