@@ -20,7 +20,7 @@ import { prepareTaskAgent } from "./tasks/agent";
 import { TaskFiles } from "../task-files";
 import { createTaskTools } from "./tasks/tools";
 import { createWorkspaceResources, loadWorkspaceSkill } from "./resources";
-import { createAssistantDelegation } from "./assistant-delegation";
+import { createAssistantTools } from "./assistant-tools";
 import {
   loadWorkspaceModels,
   availableBackground,
@@ -41,6 +41,7 @@ import { SideChatError, requireSideChat } from "./side-chats";
 import { SideChats } from "./side-chat-service";
 import { TelegramTopics } from "./telegram-topics";
 import { Assistants, AssistantDefinitions, AssistantError, requireAssistant } from "./assistants";
+import { AppEventHub } from "../app-events/hub";
 import { ConversationNotices } from "./conversation-notices";
 import { openRuntime } from "./bootstrap";
 import { settingsSnapshot } from "./settings";
@@ -68,7 +69,8 @@ class PikoRuntime {
   sideChats!: SideChats;
   assistants!: Assistants;
   telegramTopics!: TelegramTopics;
-  notices!: ConversationNotices;
+  readonly events = new AppEventHub();
+  private notices!: ConversationNotices;
   private harness!: Harness;
   private config!: WorkspaceModelConfig;
   private applicationSettings!: ApplicationSettings;
@@ -150,7 +152,7 @@ class PikoRuntime {
       coding,
       createToolSearchExtension(),
       createWorkspaceResources(this.paths),
-      createAssistantDelegation(id => this.assistantSession(id)),
+      createAssistantTools(() => this.assistants, id => this.assistantSession(id)),
       web.extension,
       children.extension,
       createSubagentTools(children, background),
@@ -200,7 +202,7 @@ class PikoRuntime {
         }
       });
     try {
-      this.notices = new ConversationNotices(harness);
+      this.notices = new ConversationNotices(harness, this.events.publish);
       await this.notices.start();
       this.main = await this.session();
       this.posts = new PostsService(harness, posts.task, background, opened.maintenance, () => this.main.refreshObservation());
@@ -412,7 +414,8 @@ class PikoRuntime {
         await this.posts?.close();
         await this.sideChats?.close();
         await this.assistants?.close();
-        await this.notices?.close();
+        this.notices?.close();
+        this.events.close();
         await this.tasks?.close();
         await Promise.allSettled(
           [...this.sessions.values()].map(async (value) =>
@@ -456,7 +459,7 @@ export function createPiRuntime(
   };
   return {
     telegramTopics: async () => (await get()).telegramTopics,
-    subscribeConversationNotices: async listener => (await get()).notices.subscribe(listener),
+    appEvents: async () => (await get()).events,
     tasks: async () => (await get()).tasksService(),
     posts: async () => (await get()).postsService(),
     subagents: async conversationId => (await get()).subagentsService(conversationId),

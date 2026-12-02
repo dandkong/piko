@@ -106,6 +106,6 @@ export interface AssistantsRuntime {
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
   telegramTopics(): Promise<import("./telegram-topics").TelegramTopicState>;
-  subscribeConversationNotices(listener: (notice: import("../../shared/conversation-notices").ConversationNotice) => void): Promise<() => void>;
+  appEvents(): Promise<import("../app-events/hub").AppEventSource>;
   dispose(): Promise<void>;
 }

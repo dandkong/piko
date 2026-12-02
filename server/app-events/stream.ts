@@ -1,6 +1,6 @@
-import type { ConversationNotice } from "../../shared/conversation-notices";
+import type { AppEventSource } from "./hub";
 
-export function noticesStream(request: Request, subscribe: (listener: (notice: ConversationNotice) => void) => () => void): Response {
+export function appEventsStream(request: Request, source: AppEventSource): Response {
   let cleanup = () => {};
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -13,7 +13,7 @@ export function noticesStream(request: Request, subscribe: (listener: (notice: C
       cleanup = close;
       request.signal.addEventListener("abort", close, { once: true });
       if (request.signal.aborted) { close(); return; }
-      unsubscribe = subscribe(notice => send(`data: ${JSON.stringify(notice)}\n\n`));
+      unsubscribe = source.subscribe(event => send(`data: ${JSON.stringify(event)}\n\n`));
       send(`data: ${JSON.stringify({ type: "ready" })}\n\n`);
     },
     cancel() { cleanup(); },

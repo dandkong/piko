@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID, type ConversationId, type Harness, type InboxState, type LiveState } from "@earendil-works/pi-durable";
 import { assistantKey } from "../../shared/assistants";
-import type { ConversationNotice } from "../../shared/conversation-notices";
+import type { AppEvent } from "../../shared/app-events";
 import { AssistantDefinitions, assistantSummary, type AssistantRecord } from "./assistants";
 import { hasQueuedChatInput, readChatActivity } from "./chat-activity";
 import { isChatReplyRequest } from "./chat-reply";
@@ -17,14 +17,13 @@ const assistantState = (item: AssistantRecord) => ({
   list: "assistants-changed" as const, key: assistantKey(item.id), metadata: JSON.stringify(assistantSummary(item)), deleting: item.deleting,
 });
 
-/** Process-local fanout from committed facts, independent of UI observers. */
+/** Projects conversation facts onto the application event stream. */
 export class ConversationNotices {
-  private listeners = new Set<(notice: ConversationNotice) => void>();
   private seenAnswers = new Set<string>();
   private chats = new Map<ConversationId, NavState>();
   private assistantIds = new Set<ConversationId>();
   private detach?: () => void;
-  constructor(private harness: Harness) {}
+  constructor(private harness: Harness, private readonly publish: (event: AppEvent) => void) {}
   async start() {
     await this.harness.commit(async tx => {
       for (const side of await sideChats(tx)) {
@@ -117,12 +116,5 @@ export class ConversationNotices {
     });
     this.detach = () => observation.detach();
   }
-  subscribe(listener: (notice: ConversationNotice) => void) {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  }
-  private publish(notice: ConversationNotice) {
-    for (const listener of this.listeners) { try { listener(notice); } catch {} }
-  }
-  close() { this.detach?.(); this.listeners.clear(); }
+  close() { this.detach?.(); }
 }

@@ -42,6 +42,8 @@ export async function requireAssistant(tx: Tx, id: string, includeDeleting = fal
 export function assistantSummary(item: AssistantRecord): AssistantSummary {
   return { id: item.id, name: item.name, description: item.description, ...(item.emoji === undefined ? {} : { emoji: item.emoji }) };
 }
+type AssistantPatch = Partial<Omit<AssistantDraft, "emoji">> & { emoji?: string | null };
+
 /** Product directory and native conversation lifecycle. */
 export class Assistants {
   private deletionLine: Promise<unknown> = Promise.resolve();
@@ -99,11 +101,19 @@ export class Assistants {
   }
   async update(id: string, input: unknown): Promise<AssistantDetail> {
     const draft = validateAssistantDraft(input);
+    return this.patch(id, { ...draft, emoji: draft.emoji ?? null });
+  }
+  patch(id: string, patch: AssistantPatch): Promise<AssistantDetail> {
+    if (!Object.keys(patch).length) throw new AssistantError("Provide at least one setting to update.", 422);
     return this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id);
+      const conversationId = item.conversationId as ConversationId;
+      const previous = (await tx.doc(AgentDoc, conversationId)).instructions ?? "";
+      const draft = validateAssistantDraft({ name: patch.name ?? item.name, description: patch.description ?? item.description,
+        instructions: patch.instructions ?? previous, emoji: patch.emoji === null ? undefined : patch.emoji ?? item.emoji });
       item.name = draft.name; item.description = draft.description;
       if (draft.emoji === undefined) delete item.emoji; else item.emoji = draft.emoji;
-      await configure(tx, item.conversationId as ConversationId, { instructions: draft.instructions });
+      if (previous !== draft.instructions) await configure(tx, conversationId, { instructions: draft.instructions });
       return { ...assistantSummary(item), instructions: draft.instructions };
     }, ctx);
   }

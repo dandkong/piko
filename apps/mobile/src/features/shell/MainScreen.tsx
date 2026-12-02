@@ -10,7 +10,7 @@ import { ChatTab, MESSAGE_GAP } from "../chat/ChatTab";
 import { AttachmentPreviewPanel } from "../chat/AttachmentPreviewPanel";
 import type { MessageAttachment } from "../../../../../shared/chat";
 import { useSideChats } from "../chat/side-chats";
-import { useConversationNotices } from "../chat/useConversationNotices";
+import { useAppEvents } from "../../api/useAppEvents";
 import { useReplySound } from "../chat/reply-sound";
 import { ArtifactsTab } from "../artifacts/ArtifactsScreen";
 import { ArtifactPreviewPanel } from "../artifacts/ArtifactPreviewPanel";
@@ -77,11 +77,15 @@ export function MainScreen() {
       return next;
     });
   }, []);
-  useConversationNotices(notice => {
+  const lastReply = useRef(new Map<string | null, bigint>());
+  useAppEvents(notice => {
     if (notice.type === "ready" || notice.type === "side-chats-changed") sides.sync();
     if (notice.type === "ready" || notice.type === "assistants-changed") assistants.sync();
     if (notice.type !== "reply-completed") return;
     const id = notice.conversationId;
+    const replyId = BigInt(notice.replyId);
+    if ((lastReply.current.get(id) ?? 0n) >= replyId) return;
+    lastReply.current.set(id, replyId);
     if (id !== null && id !== activeId)
       setUnreadIds(current => current.has(id) ? current : new Set([...current, id]));
     playReplySound();
