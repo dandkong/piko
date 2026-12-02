@@ -19,10 +19,7 @@ export type SessionEvent =
   | CompactionEvent;
 /** A native compaction task was admitted; its lifecycle observer owns the terminal notification. */
 export class CompactionExecutionError extends Error {}
-export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string };
-export type BackgroundReply = { source: InputSource; knownMessageIds: string[]; requestId: string;
-  /** origin: answer where the work started; all: broadcast to every channel (scheduled work). */
-  deliver: "origin" | "all" };
+export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string; threadId?: number };
 export class RuntimeBusyError extends Error { constructor() { super("Stop the current reply before changing runtime configuration."); } }
 export class StorageDeletionBlocked extends Error { readonly status = 409; }
 export class ModelConfigurationError extends Error {
@@ -34,7 +31,6 @@ export interface ChatSession {
   snapshot(options?: { limit: number }): Promise<ConversationResponse>;
   history(before?: string, limit?: number): Promise<HistoryPage>;
   submit(text: string, requestId: string, source?: InputSource, attachments?: readonly string[], whenBusy?: ChatSendMode): Promise<{ submission: SubmissionReceipt; duplicate: boolean }>;
-  subscribeBackgroundReplies(listener: (reply: BackgroundReply) => Promise<void>): () => void;
   submission(requestId: string): Promise<SubmissionReceipt | undefined>;
   subscribe(listener: (event: SessionEvent) => void): () => void;
   abort(commandId?: string): Promise<boolean>;
@@ -79,7 +75,7 @@ export interface ConversationRuntime {
 export interface TasksRuntimeAccess { tasks(): Promise<AssistantTasksRuntime>; }
 export interface PostsRuntimeAccess { posts(): Promise<PostsRuntime>; }
 export interface WorkspaceRuntimeAccess {
-  subagents(): Promise<AssistantSubagentsRuntime>;
+  subagents(conversationId?: string): Promise<AssistantSubagentsRuntime>;
   skill(name: string): Promise<WorkspaceSkillDetail | undefined>;
 }
 export interface SettingsRuntime {
@@ -103,11 +99,13 @@ export interface AssistantsRuntime {
     update(id: string, draft: AssistantDraft): Promise<AssistantDetail>;
     remove(id: string): Promise<void>;
     session(id: string): Promise<ChatSession>;
+    compact(id: string): Promise<CompactionResult>;
   };
 }
 /** The application composition root owns one runtime and its lifecycle. */
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
+  telegramTopics(): Promise<import("./telegram-topics").TelegramTopicState>;
   subscribeConversationNotices(listener: (notice: import("../../shared/conversation-notices").ConversationNotice) => void): Promise<() => void>;
   dispose(): Promise<void>;
 }

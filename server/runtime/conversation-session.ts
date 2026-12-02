@@ -15,7 +15,6 @@ import type {
 import type { ChatSendMode } from "../../shared/chat";
 import type { WorkspacePaths } from "../workspace";
 import type {
-  BackgroundReply,
   InputSource,
   ChatSession,
   SessionEvent,
@@ -30,7 +29,6 @@ import {
   type WorkspaceModelConfig,
 } from "./model-config";
 import type { MemoryCurationService } from "./memory-curation";
-import type { BackgroundReplies } from "./background-replies";
 import { ConversationControl } from "./conversation-control";
 import { ConversationView, submissionReceipt } from "./conversation-view";
 import { Recovery } from "./conversation-docs";
@@ -53,7 +51,6 @@ export class DurableChatSession implements ChatSession {
     private readonly config: WorkspaceModelConfig,
     private readonly searchConfigured: boolean,
     private readonly assertWritable: () => Promise<void> = async () => {},
-    private readonly replies?: BackgroundReplies,
   ) {
     this.control = new ConversationControl(
       harness,
@@ -154,11 +151,6 @@ export class DurableChatSession implements ChatSession {
     return () => {
       this.listeners.delete(listener);
     };
-  }
-  subscribeBackgroundReplies(
-    listener: (reply: BackgroundReply) => Promise<void>,
-  ) {
-    return this.replies?.subscribe(listener) ?? (() => {});
   }
   private emit(event: SessionEvent) {
     for (const listener of this.listeners) {

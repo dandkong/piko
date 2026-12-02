@@ -33,6 +33,15 @@ export function isFormatError(error: unknown): boolean {
     /parse|entit|rich.{0,40}(unsupported|not supported)|method.{0,40}not found|message.{0,20}too long/i.test(error.description);
 }
 
+export function isMissingTopic(error: unknown): boolean {
+  return error instanceof GrammyError && error.error_code === 400 &&
+    /(?:message thread|topic) (?:not found|does not exist|was deleted)|(?:message_thread_not_found|topic_deleted)/i.test(error.description);
+}
+
+export function isDefiniteApiRejection(error: unknown): boolean {
+  return error instanceof GrammyError && error.error_code >= 400 && error.error_code < 500;
+}
+
 export function isRichMenuError(error: unknown): boolean {
   return isFormatError(error) || error instanceof GrammyError && error.error_code === 400 && /rich|button/i.test(error.description);
 }
@@ -40,6 +49,10 @@ export function isRichMenuError(error: unknown): boolean {
 export function telegramErrorCode(error: unknown): string {
   // SDK errors may include the token-bearing request URL or user content. Do not log them.
   return error instanceof GrammyError ? `API ${error.error_code}` : "network or local error";
+}
+
+function requireManagedTopic(threadId: number): void {
+  if (!Number.isSafeInteger(threadId) || threadId < 1) throw new Error("Not a Telegram topic ID.");
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -73,6 +86,75 @@ export class TelegramApi implements TelegramTransport {
   // grammY's Node typings use the abort-controller polyfill; Bun's signal implements the same runtime protocol.
   get signal() { return this.controller.signal as unknown as NonNullable<Parameters<Bot["api"]["getWebhookInfo"]>[0]>; }
   constructor(private readonly bot: Bot, private readonly sentAttachments: AttachmentStore) {}
+
+  async createTopic(chatId: string, name: string): Promise<number> {
+    // Creating a topic is non-idempotent; an ambiguous result must be reconciled by the operator.
+    const topic = await this.bot.api.createForumTopic(chatId, name, {}, this.signal);
+    requireManagedTopic(topic.message_thread_id);
+    return topic.message_thread_id;
+  }
+
+  async renameTopic(chatId: string, threadId: number, name: string): Promise<void> {
+    requireManagedTopic(threadId);
+    try { await this.bot.api.editForumTopic(chatId, threadId, { name }, this.signal); }
+    catch (error) {
+      if (error instanceof GrammyError && error.error_code === 400 && /topic.not.modified|topic name is not modified/i.test(error.description)) return;
+      throw error;
+    }
+  }
+
+  async deleteTopic(chatId: string, threadId: number): Promise<void> {
+    requireManagedTopic(threadId);
+    await this.bot.api.deleteForumTopic(chatId, threadId, this.signal);
+  }
+
+  /** Wrap the existing renderer so even rich-text fallback and split replies retain the same address. */
+  inTopic(threadId: number, unavailable: () => void, active: () => boolean = () => true): TelegramTransport {
+    requireManagedTopic(threadId);
+    const options = { message_thread_id: threadId };
+    let blocked = false;
+    const requireActive = () => {
+      if (blocked || !active()) throw new Error("Telegram topic delivery is inactive.");
+    };
+    const block = () => { if (!blocked) { blocked = true; unavailable(); } };
+    const publish = async (chatId: string, send: () => Promise<{ message_id: number; message_thread_id?: number }>) => {
+      requireActive();
+      let message: { message_id: number; message_thread_id?: number };
+      try { message = await send(); }
+      catch (error) { if (isMissingTopic(error)) block(); throw error; }
+      if (message.message_thread_id !== threadId) {
+        block();
+        // Some servers accept a deleted topic ID but return a message in General.
+        try { await this.bot.api.deleteMessage(chatId, message.message_id, this.signal); } catch {}
+        throw new Error("Telegram returned a message outside the requested topic.");
+      }
+      return String(message.message_id);
+    };
+    return {
+      send: (chatId, text, rich, buttons) => publish(chatId, () => rich
+        ? this.bot.api.sendRichMessage(chatId, { markdown: text }, { ...options, ...markup(buttons) }, this.signal)
+        : this.bot.api.sendMessage(chatId, text, { ...options, ...markup(buttons), link_preview_options: { is_disabled: true } }, this.signal)),
+      sendRich: (chatId, content) => publish(chatId, () => this.bot.api.sendRichMessage(chatId, content, options, this.signal)),
+      sendFile: async (chatId, attachment) => {
+        const bytes = await this.sentAttachments.readSnapshot(attachment.id);
+        if (!bytes) throw new Error("Attachment is unavailable.");
+        await publish(chatId, () => this.bot.api.sendDocument(chatId, new InputFile(bytes, attachment.name ?? "attachment"), options, this.signal));
+      },
+      sendWidget: async (chatId, html) => {
+        await publish(chatId, () => this.bot.api.raw.sendWidget({ chat_id: chatId, html, ...options }, this.signal));
+      },
+      edit: (chatId, id, text, rich, buttons) => { requireActive(); return this.edit(chatId, id, text, rich, buttons); },
+      editRich: (chatId, id, content) => { requireActive(); return this.editRich(chatId, id, content); },
+      remove: (chatId, id) => this.remove(chatId, id),
+      typing: async chatId => {
+        requireActive();
+        try { await this.bot.api.sendChatAction(chatId, "typing", options, this.signal); }
+        catch (error) { if (isMissingTopic(error)) block(); throw error; }
+      },
+      answerCallback: (id, text, alert) => this.answerCallback(id, text, alert),
+      download: id => this.download(id),
+    };
+  }
 
   async send(chatId: string, text: string, rich: boolean, buttons?: TelegramKeyboard): Promise<string> {
     const options = markup(buttons);

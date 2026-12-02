@@ -11,7 +11,7 @@ import {
   type ToolExecutionApi,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { BackgroundReply, InputSource } from "../types";
+import type { InputSource } from "../types";
 import { BACKGROUND_REPORT_REQUEST_PREFIX, InputOrigin, registerInput } from "../input-origin";
 import { entriesFromTransaction, messageText } from "../pi-history";
 import { createChildAgent, type ChildAgentSpec } from "../agents/create";
@@ -38,7 +38,6 @@ export function createSubagentRuntime(options: {
     conversationId: ConversationId,
     operation: () => Promise<void>,
   ) => Promise<boolean>;
-  onReply: (reply: BackgroundReply) => Promise<void>;
 }) {
   // Serialize report admission with explicit cancellation; body/state stays native.
   let admission: Promise<unknown> = Promise.resolve();
@@ -296,14 +295,6 @@ export function createSubagentRuntime(options: {
                   ?.epoch ?? 0) !== task.input.epoch
               )
                 return;
-              if (task.conversationId === ROOT_CONVERSATION_ID) {
-                await options.onReply({
-                  source: task.input.source,
-                  knownMessageIds: payload.knownMessageIds,
-                  requestId: payload.requestId,
-                  deliver: payload.deliver,
-                });
-              }
               const parent = (await runtime.conversation(
                 task.conversationId,
                 ctx,

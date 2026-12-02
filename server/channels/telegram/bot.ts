@@ -1,8 +1,10 @@
 import { Bot } from "grammy";
-import type { ConversationStore } from "../../chat/conversations";
+import type { ConversationStores } from "../../chat/stores";
+import { TelegramTopicSync } from "./topics";
 import { TelegramApi, telegramErrorCode } from "./api";
 import { telegramReplyText } from "./quote";
 import { TelegramChannel, TELEGRAM_COMMANDS, type TelegramRuntime } from "./channel";
+import type { AppRuntime } from "../../runtime/types";
 import type { TelegramConfig } from "../../config";
 import type { AttachmentStore } from "../../attachments/store";
 import { MAX_ATTACHMENTS } from "../../../shared/chat";
@@ -13,10 +15,11 @@ export class TelegramBot {
   private readonly api: TelegramApi;
   private readonly startupController = new AbortController();
   private channel?: TelegramChannel;
+  private topics?: TelegramTopicSync;
   private polling?: Promise<void>;
   private starting?: Promise<void>;
   private stopping = false;
-  constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStore, private readonly runtime: TelegramRuntime,
+  constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime & Pick<AppRuntime, "telegramTopics">,
     private readonly attachments: AttachmentStore, bot?: Bot, private readonly onFailure?: () => void,
     private readonly onExitRequest?: () => void) {
     this.bot = bot ?? new Bot(config.token, { client: { timeoutSeconds: 10 } });
@@ -25,6 +28,7 @@ export class TelegramBot {
     this.bot.catch(error => logWarn("telegram.update.failed", { telegramCode: telegramErrorCode(error.error) }));
     this.bot.on("message", async ctx => {
       const message = ctx.msg;
+      if ("forum_topic_created" in message || "forum_topic_edited" in message) return;
       const photo = "photo" in message ? message.photo?.at(-1) : undefined;
       const document = "document" in message ? message.document : undefined;
       const video = "video" in message ? message.video : undefined;
@@ -42,7 +46,7 @@ export class TelegramBot {
       ].slice(0, MAX_ATTACHMENTS);
       await this.channel?.handle({ chatId: String(ctx.chat.id), messageId: String(message.message_id),
         actorId: String(ctx.from?.id ?? ""), chatType: ctx.chat.type, text: message.text ?? caption, replyText, attachments,
-        topic: message.message_thread_id !== undefined || message.is_topic_message,
+        threadId: message.message_thread_id,
         business: message.business_connection_id !== undefined || message.guest_query_id !== undefined });
     });
     this.bot.on("callback_query:data", ctx => {
@@ -51,7 +55,7 @@ export class TelegramBot {
       this.channel?.handleCallback({ callbackId: ctx.callbackQuery.id, data: ctx.callbackQuery.data,
         actorId: String(ctx.callbackQuery.from.id), chatId: String(message.chat.id),
         messageId: String(message.message_id), chatType: message.chat.type,
-        topic: message.message_thread_id !== undefined || message.is_topic_message,
+        threadId: message.message_thread_id,
         business: message.business_connection_id !== undefined || message.guest_query_id !== undefined });
     });
   }
@@ -66,11 +70,16 @@ export class TelegramBot {
     if (this.stopping) return;
     await this.bot.api.setMyCommands(TELEGRAM_COMMANDS, {}, signal);
     if (this.stopping) return;
-    this.channel = new TelegramChannel({ botId: String(this.bot.botInfo.id), username: this.bot.botInfo.username!, userId: this.config.userId },
-      this.conversations, this.runtime, this.api, this.attachments, undefined, this.onExitRequest);
+    const info = this.bot.botInfo;
+    const botId = String(info.id);
+    if (info.has_topics_enabled === true) {
+      this.topics = new TelegramTopicSync({ botId, chatId: this.config.userId }, () => this.runtime.telegramTopics(), this.conversations, this.api);
+    }
+    this.channel = new TelegramChannel({ botId, username: info.username!, userId: this.config.userId },
+      this.conversations.main, this.runtime, this.api, this.attachments, undefined, this.onExitRequest, this.topics);
     // grammY owns the cursor, webhook removal and persistent polling retries.
     this.polling = this.bot.start({ timeout: 5, allowed_updates: ["message", "callback_query"],
-      onStart: () => { logInfo("telegram.polling.started"); },
+      onStart: () => { logInfo("telegram.polling.started"); this.topics?.start(); },
     }).catch(error => this.failed(error));
   }
 
@@ -88,7 +97,7 @@ export class TelegramBot {
     this.startupController.abort();
     await this.starting;
     try { if (this.bot.isRunning()) await this.bot.stop(); }
-    finally { await this.polling; }
+    finally { await this.polling; await this.topics?.close(); }
   }
 
   async close(): Promise<void> {

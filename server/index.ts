@@ -137,7 +137,7 @@ if (piko.channels.telegram.enabled) {
   try {
     telegram = new TelegramBot(
       piko.channels.telegram,
-      conversations,
+      chats,
       runtime,
       attachments,
       undefined,

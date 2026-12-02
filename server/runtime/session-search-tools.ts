@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import type { SessionHistoryWindow, SessionSearchHit } from "./pi-history";
-import { isUserConversation } from "./subagents/delegations";
+import { isActiveChat } from "./subagents/delegations";
 
 const SEARCH_DEFAULT_LIMIT = 10;
 const SEARCH_MAX_LIMIT = 25;
@@ -33,14 +33,10 @@ function failure(message: string): ToolExecutionResult {
   return { ...output({ status: "error", error: message }), isError: true };
 }
 
-async function userSession(api: ToolExecutionApi, ctx: Context): Promise<boolean> {
-  return api.commit(tx => isUserConversation(tx, api.conversationId), ctx);
-}
-
-/** Current-session transcript search and anchored history reads for the main chat and active side chats. */
+/** Search and read only the transcript selected by the host. */
 export function createSessionSearchTools(access: SessionHistoryAccess) {
   const scopeFor = async (api: ToolExecutionApi, ctx: Context): Promise<HistoryScope | undefined> =>
-    await userSession(api, ctx) ? { conversationId: api.conversationId } : access.backgroundScope?.(api, ctx);
+    await api.commit(tx => isActiveChat(tx, api.conversationId), ctx) ? { conversationId: api.conversationId } : access.backgroundScope?.(api, ctx);
   const sessionsSearch = defineTool({
     name: "sessions_search",
     replay: "unsafe",
@@ -58,7 +54,7 @@ export function createSessionSearchTools(access: SessionHistoryAccess) {
       if (!scope) return failure("Session search is not available in this conversation.");
       try {
         const result = await access.search(scope.conversationId, query, args.limit ?? SEARCH_DEFAULT_LIMIT);
-        return output({ sessionId: String(scope.conversationId), ...result });
+        return output(result);
       } catch {
         return failure("Could not search this conversation's history.");
       }
@@ -69,21 +65,19 @@ export function createSessionSearchTools(access: SessionHistoryAccess) {
     name: "sessions_history",
     replay: "unsafe",
     description:
-      "Read visible messages around a sessions_search result. Pass its sessionId and messageId; use an ID from the returned messages to continue reading.",
+      "Read visible messages around a sessions_search result. Pass its messageId; use an ID from the returned messages to continue reading. The host selects the conversation.",
     parameters: Type.Object({
-      sessionId: Type.String({ minLength: 1, description: "Session ID returned by sessions_search." }),
       messageId: Type.String({ pattern: "^[1-9]\\d*$", description: "Message ID returned by sessions_search or sessions_history, without a prefix." }),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: HISTORY_MAX_LIMIT,
         description: `Maximum total messages including the anchor (default ${HISTORY_DEFAULT_LIMIT}, max ${HISTORY_MAX_LIMIT}).` })),
     }, { additionalProperties: false }),
     execute: async (args, api, ctx) => {
       const scope = await scopeFor(api, ctx);
-      if (!scope || args.sessionId !== String(scope.conversationId))
-        return failure("sessions_history can only read the host-authorized conversation.");
+      if (!scope) return failure("Session history is not available in this conversation.");
       try {
         const history = await access.history(scope.conversationId, args.messageId, args.limit ?? HISTORY_DEFAULT_LIMIT);
         return history
-          ? output({ sessionId: String(scope.conversationId), messageId: args.messageId, ...history })
+          ? output({ messageId: args.messageId, ...history })
           : failure("Message not found in visible history for this conversation.");
       } catch {
         return failure("Could not read this conversation's history.");

@@ -5,7 +5,6 @@ import {
   type StreamEvent,
 } from "../../shared/chat";
 import type {
-  BackgroundReply,
   InputSource,
   ConversationRuntime,
   ChatSession,
@@ -135,11 +134,6 @@ export class ConversationStore {
     this.dirty = true;
     await this.flush();
     return result;
-  }
-  async subscribeBackgroundReplies(
-    listener: (reply: BackgroundReply) => Promise<void>,
-  ) {
-    return (await this.get()).subscribeBackgroundReplies(listener);
   }
   /** Telegram gets one ordered runtime feed, seeded without replaying historical output. */
   async observeRuntime(listener: (event: SessionEvent | { type: "snapshot"; conversation: ConversationResponse }) => void): Promise<() => void> {

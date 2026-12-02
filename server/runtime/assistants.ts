@@ -2,8 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
+import { telegramTopicLinks } from "./telegram-topic-doc";
 import { readChatActivity } from "./chat-activity";
-import { childScope } from "./background";
+import { assistantScope } from "./background";
 import { setAgentResources } from "./agents/resources";
 import type { StorageMaintenance } from "./storage-maintenance";
 
@@ -78,7 +79,7 @@ export class Assistants {
         return { ...assistantSummary(item), instructions: agent.instructions ?? "" };
       }
       const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
-      await configure(tx, conversation.id, { cwd: this.workspace, model: root.model, thinkingLevel: root.thinkingLevel, ...childScope(root), instructions: draft.instructions });
+      await configure(tx, conversation.id, { cwd: this.workspace, model: root.model, thinkingLevel: root.thinkingLevel, ...assistantScope(root), instructions: draft.instructions });
       await setAgentResources(tx, conversation.id, { core: false, guidance: true, memory: [], skills: "workspace" });
       const item: AssistantRecord = { id: randomUUID(), name: draft.name, description: draft.description, ...(draft.emoji === undefined ? {} : { emoji: draft.emoji }), conversationId: Number(conversation.id) };
       (await tx.doc(AssistantDefinitions)).items.push(item);
@@ -103,7 +104,11 @@ export class Assistants {
       const native = await this.harness.conversation(conversationId, ctx);
       // Open before closing admission; a prior deletion attempt may have disposed the cached session.
       const session = native ? await this.session(conversationId, true) : undefined;
-      await this.harness.commit(async tx => { (await requireAssistant(tx, id, true)).deleting = true; }, ctx);
+      await this.harness.commit(async tx => {
+        (await requireAssistant(tx, id, true)).deleting = true;
+        for (const link of (await telegramTopicLinks(tx)).items)
+          if (link.assistantId === id) link.deleting = true;
+      }, ctx);
       try {
         const purge = async () => { await this.maintenance.eraseAssistant(this.harness, conversationId); };
         if (session) await session.remove(purge); else await purge();

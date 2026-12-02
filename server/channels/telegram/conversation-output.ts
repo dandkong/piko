@@ -32,11 +32,6 @@ export class TelegramConversationOutput {
     if (!this.closed) this.enqueue(() => this.handle(event));
   }
 
-  /** Background admission hints only sustain typing; the main conversation owns all actual output. */
-  wake(): void {
-    if (!this.closed) this.startTyping();
-  }
-
   /** The command sends its own feedback; suppress only the run at this ordered point. */
   suppressStopNotice(): () => void {
     const token = {};

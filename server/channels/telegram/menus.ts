@@ -8,7 +8,7 @@ import { singleLine } from "../../runtime/text";
 
 type Address = { chatId: string; messageId: string };
 export type TelegramCallback = Address & {
-  callbackId: string; actorId: string; chatType: string; data: string; topic?: boolean; business?: boolean;
+  callbackId: string; actorId: string; chatType: string; data: string; threadId?: number; business?: boolean;
 };
 type Menu = Address & {
   token: string; createdAt: number; working: boolean; actions: Set<string>;

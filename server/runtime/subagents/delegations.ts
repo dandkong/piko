@@ -1,6 +1,7 @@
 import { ROOT_CONVERSATION_ID, type Agent, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import { initializeAgentResources, type AgentResourcePolicy } from "../agents/resources";
 import { BACKGROUND_AGENT_INSTRUCTIONS, backgroundAgent, childScope, type BackgroundSelection } from "../background";
+import { AssistantDefinitions } from "../assistants";
 import { requireSideChat, SideChatError } from "../side-chats";
 import { singleLine, DETAIL_TEXT_LIMIT } from "../text";
 import type { InputSource } from "../types";
@@ -31,8 +32,10 @@ export async function initializeDelegation(tx: Tx, child: ConversationId) {
   (await tx.doc(BackgroundJob, child)).policy ??= policy(child);
 }
 
-export async function isUserConversation(tx: Tx, id: ConversationId): Promise<boolean> {
+export async function isActiveChat(tx: Tx, id: ConversationId): Promise<boolean> {
   if (id === ROOT_CONVERSATION_ID) return true;
+  const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === Number(id));
+  if (assistant) return !assistant.deleting;
   try {
     const side = await requireSideChat(tx, String(id));
     return side.metadata.archivedAt === null;

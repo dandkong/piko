@@ -19,7 +19,6 @@ import { DurableAssistantTasks } from "./tasks/service";
 import { prepareTaskAgent } from "./tasks/agent";
 import { TaskFiles } from "../task-files";
 import { createTaskTools } from "./tasks/tools";
-import { BackgroundReplies } from "./background-replies";
 import { createWorkspaceResources, loadWorkspaceSkill } from "./resources";
 import { createAssistantDelegation } from "./assistant-delegation";
 import {
@@ -40,6 +39,7 @@ import { createWikiCurationExtension, WikiCurationDoc } from "./wiki-curation";
 import { createSessionSearchTools } from "./session-search-tools";
 import { SideChatError, requireSideChat } from "./side-chats";
 import { SideChats } from "./side-chat-service";
+import { TelegramTopics } from "./telegram-topics";
 import { Assistants, AssistantDefinitions, AssistantError, requireAssistant } from "./assistants";
 import { ConversationNotices } from "./conversation-notices";
 import { openRuntime } from "./bootstrap";
@@ -67,13 +67,13 @@ class PikoRuntime {
   private database!: Awaited<ReturnType<typeof openRuntime>>["database"];
   sideChats!: SideChats;
   assistants!: Assistants;
+  telegramTopics!: TelegramTopics;
   notices!: ConversationNotices;
   private harness!: Harness;
   private config!: WorkspaceModelConfig;
   private applicationSettings!: ApplicationSettings;
   private env: Record<string, string | undefined> = {};
   private readonly settingsStore: ModelSettingsStore;
-  private readonly replies = new BackgroundReplies();
   private searchConfigured = false;
   private tasks!: DurableAssistantTasks;
   private posts!: PostsService;
@@ -117,11 +117,10 @@ class PikoRuntime {
           return await (await this.session(id)).receiveReport(operation);
         } catch (error) {
           // A permanently archived/missing owner consumes the report without waking it.
-          if (error instanceof SideChatError) return true;
+          if (error instanceof SideChatError || error instanceof AssistantError) return true;
           throw error;
         }
       },
-      onReply: (reply) => this.replies.publish(reply),
     });
     const memory = createMemoryCurationExtension({
       workspace: this.paths.workspace,
@@ -187,6 +186,7 @@ class PikoRuntime {
       },
       () => this.main.native.agent(ctx),
     );
+    this.telegramTopics = new TelegramTopics(harness);
     this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), opened.maintenance,
       (id, allowDeleting) => this.session(id, allowDeleting),
       async id => {
@@ -266,7 +266,6 @@ class PikoRuntime {
                   throw new SideChatError("This side chat is archived.", 409);
               }, ctx);
           },
-          id === ROOT_CONVERSATION_ID ? this.replies : undefined,
         );
         try {
           await value.init();
@@ -300,10 +299,11 @@ class PikoRuntime {
   postsService() {
     return this.posts;
   }
-  subagentsService(): AssistantSubagentsRuntime {
+  subagentsService(conversationId?: string): AssistantSubagentsRuntime {
+    const owner = conversationId === undefined ? ROOT_CONVERSATION_ID : Number(conversationId) as ConversationId;
     return {
-      list: () => this.harness.commit(tx => listDelegations(tx, ROOT_CONVERSATION_ID), ctx),
-      status: id => this.harness.commit(tx => delegationStatus(tx, ROOT_CONVERSATION_ID, id), ctx),
+      list: () => this.harness.commit(tx => listDelegations(tx, owner), ctx),
+      status: id => this.harness.commit(tx => delegationStatus(tx, owner, id), ctx),
     };
   }
   skill(name: string) {
@@ -407,7 +407,6 @@ class PikoRuntime {
           ),
         );
       } finally {
-        this.replies.close();
         try { await this.harness?.close(ctx); }
         finally { await this.mcp?.close(); }
       }
@@ -443,10 +442,11 @@ export function createPiRuntime(
     return id === undefined ? runtime.session() : runtime.sideSession(id);
   };
   return {
+    telegramTopics: async () => (await get()).telegramTopics,
     subscribeConversationNotices: async listener => (await get()).notices.subscribe(listener),
     tasks: async () => (await get()).tasksService(),
     posts: async () => (await get()).postsService(),
-    subagents: async () => (await get()).subagentsService(),
+    subagents: async conversationId => (await get()).subagentsService(conversationId),
     skill: async name => (await get()).skill(name),
     assistants: {
       list: async () => (await get()).assistants.list(),
@@ -455,6 +455,7 @@ export function createPiRuntime(
       update: async (id, draft) => (await get()).assistants.update(id, draft),
       remove: async id => (await get()).assistants.remove(id),
       session: async id => (await get()).assistantSession(id),
+      compact: async id => (await (await get()).assistantSession(id)).compact(),
     },
     sideChats: {
       list: async () => (await get()).sideChats.list(),

@@ -9,7 +9,7 @@ import {
 import type { SubagentRuntime } from "./runtime";
 import type { BackgroundSelection } from "../background";
 import {
-  isUserConversation,
+  isActiveChat,
   listDelegations,
   ownedJobId,
   delegationStatus,
@@ -37,9 +37,9 @@ export function createSubagentTools(children: SubagentRuntime, background: () =>
     ctx: Context,
   ): Promise<ToolExecutionResult> => {
     const parent = api.conversationId;
-    if (!(await api.commit((tx) => isUserConversation(tx, parent), ctx)))
+    if (!(await api.commit((tx) => isActiveChat(tx, parent), ctx)))
       return failure(
-        "Subagents are available only in the main chat and side chats.",
+        "Subagents are available only in active chats.",
       );
     if (args.action === "list")
       return output({
@@ -71,12 +71,13 @@ export function createSubagentTools(children: SubagentRuntime, background: () =>
     const agent = await api.agent(ctx);
     const selection = args.action === "spawn" ? await background() : undefined;
     const result = await api.commit(async (tx) => {
+      if (!(await isActiveChat(tx, parent))) return undefined;
       const source = await children.source(tx, api.callId, parent);
       return args.action === "send"
         ? children.send(tx, id!, args.task!, source, parent)
         : spawnDelegation(tx, children, agent, selection, parent, title!, args.task!, source);
     }, ctx);
-    return output({ id: String(result), status: "accepted" });
+    return result === undefined ? failure("This chat is no longer active.") : output({ id: String(result), status: "accepted" });
   };
   const id = Type.String({
     pattern: "^[0-9]+$",

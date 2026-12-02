@@ -27,6 +27,18 @@ export function childScope(agent: Agent) {
   };
 }
 
+/** Persistent assistants can delegate temporary work and publish into their own chat. */
+const ASSISTANT_TOOL_PREFIXES = ["task_", "posts_"];
+const ASSISTANT_EXTENSIONS = CHILD_EXTENSIONS.filter(name => ![
+  "piko-subagents", "piko-subagent-tools", "piko-sent-attachments", "piko-session-search",
+].includes(name));
+export function assistantScope(agent: Agent) {
+  return {
+    extensions: agent.extensions.filter(value => !ASSISTANT_EXTENSIONS.includes(value.name)),
+    tools: [...agent.tools, ...agent.deferred].filter(value => value.name !== "delegate_to_assistant" && value.name !== "show_widget" && !ASSISTANT_TOOL_PREFIXES.some(prefix => value.name.startsWith(prefix))),
+  };
+}
+
 /** Side chats may delegate, but cannot manage saved tasks or curate shared memory. */
 export function sideChatScope(agent: Agent) {
   return {

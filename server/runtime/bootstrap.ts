@@ -16,7 +16,7 @@ import { runtimePaths } from "./config/paths";
 import { Recovery } from "./conversation-docs";
 import { prepareRestart } from "./subagents/recovery";
 import { subagentIds } from "./subagents/queries";
-import { childScope, sideChatScope } from "./background";
+import { assistantScope, sideChatScope } from "./background";
 import { AssistantDefinitions } from "./assistants";
 import { initializeTaskAgent, markTaskInterrupted } from "./tasks/agent";
 import { initializeDelegation } from "./subagents/delegations";
@@ -161,7 +161,7 @@ export async function openRuntime(
             model: { provider: selected.provider, modelId: selected.id },
             thinkingLevel: preferred.thinking ?? "off",
           }),
-          ...childScope(rootAgent),
+          ...assistantScope(rootAgent),
         });
       }
       for (const id of interrupted) {
