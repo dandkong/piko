@@ -96,8 +96,8 @@ export class ConversationNotices {
             if (input.type !== "input" || input.status !== "done" || !input.requestId || !isChatReplyRequest(input.requestId) || input.answer === undefined) continue;
             const chat = this.chats.get(input.conversationId);
             if (input.conversationId !== ROOT_CONVERSATION_ID && (!chat || chat.deleting)) continue;
-            // Side-chat list snapshots also include the latest successful answer.
-            if (chat?.list === "side-chats-changed") changed.add(chat.list);
+            // List snapshots depend on the latest successful answer.
+            if (chat) changed.add(chat.list);
             completed.push({ key: chat?.key ?? null, answer: String(input.answer) });
           }
         }

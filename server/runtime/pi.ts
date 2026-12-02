@@ -190,7 +190,7 @@ class PikoRuntime {
       () => this.main.native.agent(ctx),
     );
     this.telegramTopics = new TelegramTopics(harness);
-    this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), opened.maintenance,
+    this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), opened.maintenance, this.database,
       (id, allowDeleting) => this.session(id, allowDeleting),
       async id => {
         const opening = this.sessions.get(id);

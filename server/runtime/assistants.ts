@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
+import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
 import { archiveTasksForOwner } from "./tasks/documents";
 import { telegramTopicLinks } from "./telegram-topic-doc";
 import { readChatActivity } from "./chat-activity";
+import { latestChatReply } from "./chat-reply";
 import { assistantScope } from "./background";
 import { ensureAgentMemory } from "../workspace";
 import { setAgentResources, workspaceAgentResources } from "./agents/resources";
@@ -48,17 +50,22 @@ export class Assistants {
     private readonly workspace: string,
     private readonly rootAgent: () => Promise<Agent>,
     private readonly maintenance: StorageMaintenance,
+    private readonly database: SqliteDatabase,
     private readonly session: (id: ConversationId, allowDeleting: boolean) => Promise<{ remove(operation: () => Promise<void>): Promise<void> }>,
     private readonly forget: (id: ConversationId) => Promise<void>,
   ) {}
   async list(): Promise<AssistantListItem[]> {
     return this.harness.commit(async tx => {
-      const items: AssistantListItem[] = [];
+      const items: { assistant: AssistantListItem; reply: bigint }[] = [];
       for (const item of (await tx.doc(AssistantDefinitions)).items) {
-        const activity = item.deleting ? undefined : await readChatActivity(tx, item.conversationId as ConversationId);
-        items.push({ ...assistantSummary(item), busy: !!(activity?.running || activity?.queued) });
+        const id = item.conversationId as ConversationId;
+        const activity = item.deleting ? undefined : await readChatActivity(tx, id);
+        const replyId = item.deleting ? null : await latestChatReply(this.database, id);
+        items.push({ assistant: { ...assistantSummary(item), busy: !!(activity?.running || activity?.queued) },
+          reply: replyId === null ? 0n : BigInt(replyId) });
       }
-      return items;
+      // Entry IDs are session-wide. Equal keys (including no reply) keep directory order.
+      return items.sort((a, b) => a.reply > b.reply ? -1 : a.reply < b.reply ? 1 : 0).map(item => item.assistant);
     }, ctx);
   }
   async detail(id: string): Promise<AssistantDetail> {
