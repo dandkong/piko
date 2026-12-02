@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleSheet,
   type AccessibilityState,
+  type GestureResponderEvent,
   type PressableProps,
   type StyleProp,
   type ViewStyle,
@@ -33,7 +34,7 @@ type Props = {
   selected?: boolean;
   /** Opt out of hover/press/selected backgrounds when a parent or sibling owns the fill. */
   stateFill?: boolean;
-  onPress?: () => void;
+  onPress?: (event?: GestureResponderEvent) => void;
   accessibilityRole?: PressableProps["accessibilityRole"];
   accessibilityLabel?: string;
   accessibilityHint?: string;

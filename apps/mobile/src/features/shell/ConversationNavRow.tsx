@@ -1,7 +1,7 @@
 import { useEffect, type ComponentRef, type Ref } from "react";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { MoreVertical } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import { rowMenuStatus, rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { TactilePressable } from "../../components/TactilePressable";
 import { useTranslation } from "../../i18n";
@@ -9,7 +9,7 @@ import { controlSizes, radii, useTheme, useThemeStyles, type ThemeColors } from 
 
 export function ConversationNavRow({ title, emoji, label, selected, disabled, onPress, testID, busy, unread, statusTestID, menuRef, menuLabel, menuHint, menuOpen, menuTestID, onMenu }: {
   title: string; emoji?: string; label: string; selected: boolean; disabled?: boolean;
-  onPress: () => void; testID: string; busy?: boolean; unread?: boolean; statusTestID: string; menuRef?: Ref<ComponentRef<typeof View>>;
+  onPress: (event?: GestureResponderEvent) => void; testID: string; busy?: boolean; unread?: boolean; statusTestID: string; menuRef?: Ref<ComponentRef<typeof View>>;
   menuLabel: string; menuHint?: string; menuOpen?: boolean; menuTestID?: string; onMenu: () => void;
 }) {
   const styles = useThemeStyles(createStyles);

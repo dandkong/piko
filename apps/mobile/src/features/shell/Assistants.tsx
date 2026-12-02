@@ -1,3 +1,4 @@
+import type { GestureResponderEvent } from "react-native";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Plus, Settings } from "lucide-react-native";
@@ -58,7 +59,7 @@ export function useAssistants() {
   }, [refresh]);
   return { items, error, refresh, sync };
 }
-export type AssistantActions = { assistants: AssistantListItem[]; unreadAssistantKeys: ReadonlySet<string>; activeAssistantId?: string; assistantError?: string; onRefreshAssistants: () => void; onSelectAssistant: (id: string) => void; onCreateAssistant: () => void; onEditAssistant: (id: string) => void };
+export type AssistantActions = { assistants: AssistantListItem[]; unreadAssistantKeys: ReadonlySet<string>; activeAssistantId?: string; assistantError?: string; onRefreshAssistants: () => void; onSelectAssistant: (id: string, event?: GestureResponderEvent) => void; onCreateAssistant: () => void; onEditAssistant: (id: string) => void };
 export function AssistantList({ assistants, unreadAssistantKeys, activeAssistantId, assistantError, onRefreshAssistants, onSelectAssistant, onCreateAssistant, onEditAssistant }: AssistantActions) {
   const { colors } = useTheme();
   const { t } = useTranslation();
@@ -72,7 +73,7 @@ export function AssistantList({ assistants, unreadAssistantKeys, activeAssistant
     {assistantError ? <Text onPress={onRefreshAssistants} style={{ color: colors.danger, padding: 12 }}>{assistantError} · {t("side.reload")}</Text> : null}
     {assistants.map(a => <ConversationNavRow key={a.id} title={a.name} emoji={a.emoji || "🤖"}
       busy={a.busy} unread={unreadAssistantKeys.has(assistantKey(a.id))} statusTestID="assistant-chat"
-      label={a.name} selected={activeAssistantId === a.id} onPress={() => onSelectAssistant(a.id)} testID={`assistant-chat-${a.id}`}
+      label={a.name} selected={activeAssistantId === a.id} onPress={event => onSelectAssistant(a.id, event)} testID={`assistant-chat-${a.id}`}
       menuRef={node => { if (node) anchors.current.set(a.id, node); else anchors.current.delete(a.id); }}
       menuLabel={t("assistant.menu", { name: a.name })} menuOpen={menu?.id === a.id} menuTestID="assistant-menu-button"
       onMenu={() => anchors.current.get(a.id)?.measureInWindow((x, y, w, h) => {

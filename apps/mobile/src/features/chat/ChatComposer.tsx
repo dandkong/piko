@@ -17,6 +17,8 @@ const webInputStyle =
     ? ({ outlineStyle: "none" } as unknown as TextStyle)
     : undefined;
 type Props = {
+  focusRequested: boolean;
+  onFocusRequestHandled: () => void;
   draft: string;
   onChange: (value: string) => void;
   loading: boolean;
@@ -32,6 +34,8 @@ type Props = {
 };
 
 export function ChatComposer({
+  focusRequested,
+  onFocusRequestHandled,
   draft,
   onChange,
   loading,
@@ -51,6 +55,18 @@ export function ChatComposer({
   const [inputHeight, setInputHeight] = useState(44);
   const [inputWidth, setInputWidth] = useState(0);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  useLayoutEffect(() => {
+    if (!focusRequested) return;
+    const input = inputRef.current;
+    input?.focus();
+    if (Platform.OS === "web" && input) {
+      // A remounted composer restores the draft, but the browser starts its caret at zero.
+      const textarea = input as unknown as HTMLTextAreaElement;
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+    }
+    onFocusRequestHandled();
+  }, [focusRequested, onFocusRequestHandled]);
   const canSend =
     !loading && !submitting && !attaching && (!!draft.trim() || attachments.length > 0);
   const showStop = busy && !draft.trim() && !attachments.length;

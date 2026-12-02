@@ -1,12 +1,10 @@
 import { X } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -17,6 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useWindowAdaptation } from "../adaptation";
 import { IconButton } from "./IconButton";
 import { AppScrollView } from "./AppScrollView";
 import { motion, radii, useTheme, useThemeStyles, webLayout, type ThemeColors, type ThemeStateColors } from "../theme";
@@ -55,12 +54,12 @@ export function FloatingPanel({
 }) {
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
-  const { width, height } = useWindowDimensions();
+  const { width, height, floatingPanelMode } = useWindowAdaptation();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const [mounted, setMounted] = useState(open);
   const progress = useSharedValue(0);
-  const wide = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
+  const wide = floatingPanelMode === "centered";
   const gutter = Math.max(0, (width - webLayout.readingWidth) / 2);
   const topGap = Math.max(48, insets.top + 12);
 

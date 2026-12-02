@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Platform, useWindowDimensions } from "react-native";
+import { Keyboard, type GestureResponderEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppShell } from "./AppShell";
 import type { AppTab } from "../../navigation";
-import { webLayout } from "../../theme";
+import { shouldFocusComposerAfterSwitch, useWindowAdaptation } from "../../adaptation";
 import { ChatComposer } from "../chat/ChatComposer";
 import { ChatProvider, type ChatStore } from "../chat/ChatProvider";
 import { ChatTab, MESSAGE_GAP } from "../chat/ChatTab";
@@ -57,10 +57,12 @@ export function MainScreen() {
     id?: string;
     chat: ChatStore;
   }>();
-  const { width } = useWindowDimensions();
+  const { navigationMode, wideShell } = useWindowAdaptation();
+  const [focusRequest, setFocusRequest] = useState<{ id?: string }>();
+  const clearFocusRequest = useCallback(() => setFocusRequest(undefined), []);
   const { bottom: bottomSafeInset } = useSafeAreaInsets();
-  const desktop = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
-  const drawerOpen = !desktop && menuOpen;
+  const sidebar = navigationMode === "sidebar";
+  const drawerOpen = !sidebar && menuOpen;
   const activeId = tab === "Chat" ? selectedId : undefined;
   const sides = useSideChats();
   const assistants = useAssistants();
@@ -85,8 +87,8 @@ export function MainScreen() {
     playReplySound();
   });
   useEffect(() => {
-    if (desktop) setMenuOpen(false);
-  }, [desktop]);
+    if (sidebar) setMenuOpen(false);
+  }, [sidebar]);
   const sideChatsRef = useRef(sides.items);
   sideChatsRef.current = sides.items;
   const chat = activeChat?.id === activeId ? activeChat?.chat : undefined;
@@ -103,7 +105,13 @@ export function MainScreen() {
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const onAttachmentDownloadError = useCallback(() => showToast(t("artifacts.downloadFailed")), [showToast, t]);
-  const selectTab = (value: AppTab) => {
+  const requestSwitchFocus = (id: string | undefined, event?: GestureResponderEvent) => {
+    const switching = tab !== "Chat" || selectedId !== id;
+    setFocusRequest(switching && shouldFocusComposerAfterSwitch(event) ? { id } : undefined);
+  };
+  const selectTab = (value: AppTab, event?: GestureResponderEvent) => {
+    if (value === "Chat") requestSwitchFocus(undefined, event);
+    else clearFocusRequest();
     Keyboard.dismiss();
     setAttachmentPreview(undefined);
     setArtifactPreview(undefined);
@@ -114,7 +122,8 @@ export function MainScreen() {
     if (value === "Chat") setSelectedId(undefined);
     else setVisitedTabs(current => current.includes(value) ? current : [...current, value]);
   };
-  const selectChat = (id: string) => {
+  const selectChat = (id: string, event?: GestureResponderEvent) => {
+    requestSwitchFocus(id, event);
     clearUnread(id);
     Keyboard.dismiss();
     setAttachmentPreview(undefined);
@@ -168,7 +177,7 @@ export function MainScreen() {
   }, [activeChat?.id, activeChat?.chat.deleted, assistants.refresh, sides.refresh, clearUnread]);
   const navigationActions: SideChatActions & AssistantActions & {
     activeTab: AppTab;
-    onSelectTab: (value: AppTab) => void;
+    onSelectTab: (value: AppTab, event?: GestureResponderEvent) => void;
     onOpenSettings: () => void;
   } = {
     activeTab: tab,
@@ -177,7 +186,7 @@ export function MainScreen() {
     activeAssistantId: tab === "Chat" ? assistantId(selectedId) : undefined,
     assistantError: assistants.error,
     onRefreshAssistants: () => void assistants.refresh(),
-    onSelectAssistant: id => selectChat(assistantKey(id)),
+    onSelectAssistant: (id, event) => selectChat(assistantKey(id), event),
     onCreateAssistant: () => { setMenuOpen(false); setEditingAssistant("new"); },
     onEditAssistant: id => { setMenuOpen(false); setEditingAssistant(id); },
     onSelectTab: selectTab,
@@ -199,15 +208,16 @@ export function MainScreen() {
     onRenameSideChat: sides.rename,
     onGenerateSideChatTitle: generateSideChatTitle,
     onDeleteSideChat: removeChat,
-    onOpenSettings: () => setSettingsOpen(true),
+    onOpenSettings: () => { clearFocusRequest(); setSettingsOpen(true); },
   };
   return (
     <AppShell
-      wide={Platform.OS === "web" ? desktop : width >= 900}
-      sidebar={desktop ? <DesktopSidebar {...navigationActions} /> : undefined}
+      wide={wideShell}
+      sidebar={sidebar ? <DesktopSidebar {...navigationActions} /> : undefined}
       menuOpen={drawerOpen}
       toastMessage={toastMessage}
       onOpenMenu={() => {
+        clearFocusRequest();
         Keyboard.dismiss();
         setMenuOpen(true);
       }}
@@ -251,6 +261,8 @@ export function MainScreen() {
         tab === "Chat" && chat ? (
           <ChatComposer
             key={activeId ?? "main"}
+            focusRequested={!!focusRequest && focusRequest.id === activeId}
+            onFocusRequestHandled={clearFocusRequest}
             draft={chat.draft}
             onChange={chat.setDraft}
             loading={chat.loading}

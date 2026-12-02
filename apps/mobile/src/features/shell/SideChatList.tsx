@@ -1,3 +1,4 @@
+import type { GestureResponderEvent } from "react-native";
 import { Trash2, Pencil, RefreshCw } from "lucide-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Modal, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -13,7 +14,7 @@ import { useTranslation } from "../../i18n";
 
 export type SideChatActions = {
   sideChats?: SideChat[]; unreadSideChatIds?: ReadonlySet<string>; activeSideChatId?: string; deletingSideChatId?: string; sideChatBusy?: boolean; sideChatLoading?: boolean; sideChatError?: string;
-  onRefreshSideChats?: () => void; onSelectSideChat?: (id: string) => void;
+  onRefreshSideChats?: () => void; onSelectSideChat?: (id: string, event?: GestureResponderEvent) => void;
   onCreateSideChat?: () => Promise<void>;
   onRenameSideChat?: (id: string, title: string) => Promise<void>;
   onGenerateSideChatTitle?: (id: string) => Promise<boolean>;
@@ -68,7 +69,7 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
       const label = t("side.open", { title });
       return <ConversationNavRow key={chat.id} title={title} selected={active} disabled={pending}
         label={label}
-        onPress={() => onSelectSideChat?.(chat.id)} testID={`side-chat-${chat.id}`}
+        onPress={event => onSelectSideChat?.(chat.id, event)} testID={`side-chat-${chat.id}`}
         busy={chat.busy} unread={unreadSideChatIds?.has(chat.id)} statusTestID="side-chat"
         menuRef={node => { if (node) anchors.current.set(chat.id, node); else anchors.current.delete(chat.id); }}
         menuLabel={t("side.menu", { title })} menuHint={t("side.menuHint")} menuOpen={menu?.chat.id === chat.id}

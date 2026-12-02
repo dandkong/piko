@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { useRowMenuMode } from "../adaptation";
 import { radii, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../theme";
 
 /** DOM markers for the shared row-menu rules in public/index.html. */
@@ -19,6 +20,7 @@ type Props = {
 /** One shared hover/press surface for a list row with multiple independent actions. */
 export function TactileListRow({ children, surfaceVariant = "card", selected = false, disabled = false, style }: Props) {
   const styles = useThemeStyles(createStyles);
+  const rowMenuMode = useRowMenuMode();
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
 
@@ -38,7 +40,7 @@ export function TactileListRow({ children, surfaceVariant = "card", selected = f
   return (
     <TactileListRowContext.Provider value={setPressed}>
       <View
-        {...(Platform.OS === "web" ? { dataSet: { tactileListRow: "" } } : {})}
+        {...(Platform.OS === "web" ? { dataSet: { tactileListRow: "", rowMenu: rowMenuMode } } : {})}
         onPointerEnter={() => { if (!disabled) setHovered(true); }}
         onPointerLeave={() => setHovered(false)}
         style={[styles.row, style]}

@@ -1,3 +1,4 @@
+import { AdaptationProvider } from "./src/adaptation";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { MainScreen } from "./src/features/shell/MainScreen";
@@ -22,7 +23,7 @@ function ThemedApp() {
   return (
     <SafeAreaProvider>
       <StatusBar style={mode === "dark" ? "light" : "dark"} />
-      <AuthGate><AudioPlaybackProvider><ReplySoundProvider><MainScreen /></ReplySoundProvider></AudioPlaybackProvider></AuthGate>
+      <AuthGate><AudioPlaybackProvider><ReplySoundProvider><AdaptationProvider><MainScreen /></AdaptationProvider></ReplySoundProvider></AudioPlaybackProvider></AuthGate>
     </SafeAreaProvider>
   );
 }

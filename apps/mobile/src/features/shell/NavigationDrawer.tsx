@@ -1,3 +1,4 @@
+import type { GestureResponderEvent } from "react-native";
 import { Settings, SquarePen } from "lucide-react-native";
 import {
   ScrollView,
@@ -18,7 +19,7 @@ import { AssistantList, type AssistantActions } from "./Assistants";
 
 type NavigationPanelProps = SideChatActions & AssistantActions & {
   activeTab: AppTab;
-  onSelectTab: (tab: AppTab) => void;
+  onSelectTab: (tab: AppTab, event?: GestureResponderEvent) => void;
   onOpenSettings?: () => void;
 };
 
@@ -102,7 +103,7 @@ function NavigationPanel({
                 accessibilityLabel={t(title)}
                 accessibilityHint={t(hint)}
                 accessibilityState={{ selected: active }}
-                onPress={() => onSelectTab(label)}
+                onPress={event => onSelectTab(label, event)}
                 scaleTo={1}
                 selected={active}
                 style={styles.tabRowHit}
