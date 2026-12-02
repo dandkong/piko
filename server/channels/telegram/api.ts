@@ -33,6 +33,8 @@ export function isFormatError(error: unknown): boolean {
     /parse|entit|rich.{0,40}(unsupported|not supported)|method.{0,40}not found|message.{0,20}too long/i.test(error.description);
 }
 
+export class TelegramTopicMissingError extends Error {}
+
 export function isMissingTopic(error: unknown): boolean {
   return error instanceof GrammyError && error.error_code === 400 &&
     /(?:message thread|topic) (?:not found|does not exist|was deleted)|(?:message_thread_not_found|topic_deleted)/i.test(error.description);
@@ -48,6 +50,7 @@ export function isRichMenuError(error: unknown): boolean {
 
 export function telegramErrorCode(error: unknown): string {
   // SDK errors may include the token-bearing request URL or user content. Do not log them.
+  if (error instanceof TelegramTopicMissingError) return "topic missing";
   return error instanceof GrammyError ? `API ${error.error_code}` : "network or local error";
 }
 
@@ -109,21 +112,39 @@ export class TelegramApi implements TelegramTransport {
   }
 
   /** Wrap the existing renderer so even rich-text fallback and split replies retain the same address. */
-  inTopic(threadId: number, unavailable: () => void, active: () => boolean = () => true): TelegramTransport {
+  inTopic(threadId: number, unavailable: (confirmedMissing: boolean) => void, active: () => boolean = () => true, probe?: () => Promise<void>): TelegramTransport {
     requireManagedTopic(threadId);
     const options = { message_thread_id: threadId };
-    let blocked = false;
+    let blocked: "missing" | "unsafe" | undefined;
     const requireActive = () => {
+      if (blocked === "missing") throw new TelegramTopicMissingError();
       if (blocked || !active()) throw new Error("Telegram topic delivery is inactive.");
     };
-    const block = () => { if (!blocked) { blocked = true; unavailable(); } };
-    const publish = async (chatId: string, send: () => Promise<{ message_id: number; message_thread_id?: number }>) => {
+    const block = (reason: "missing" | "unsafe") => {
+      if (!blocked) { blocked = reason; unavailable(reason === "missing"); }
+    };
+    const scoped = async <T>(operation: () => Promise<T>): Promise<T> => {
       requireActive();
-      let message: { message_id: number; message_thread_id?: number };
-      try { message = await send(); }
-      catch (error) { if (isMissingTopic(error)) block(); throw error; }
+      try { return await operation(); }
+      catch (error) {
+        if (!isMissingTopic(error)) throw error;
+        block("missing");
+        throw new TelegramTopicMissingError();
+      }
+    };
+    const edit = async (operation: () => Promise<void>) => scoped(async () => {
+      try { await operation(); }
+      catch (error) {
+        if (!(error instanceof GrammyError && error.error_code === 400 && /message (?:to edit )?not found/i.test(error.description))) throw error;
+        // A deleted message is not proof of a deleted topic. Only the topic API can confirm it here.
+        await probe?.();
+        throw error;
+      }
+    });
+    const publish = async (chatId: string, send: () => Promise<{ message_id: number; message_thread_id?: number }>) => {
+      const message = await scoped(send);
       if (message.message_thread_id !== threadId) {
-        block();
+        block("unsafe");
         // Some servers accept a deleted topic ID but return a message in General.
         try { await this.bot.api.deleteMessage(chatId, message.message_id, this.signal); } catch {}
         throw new Error("Telegram returned a message outside the requested topic.");
@@ -143,14 +164,12 @@ export class TelegramApi implements TelegramTransport {
       sendWidget: async (chatId, html) => {
         await publish(chatId, () => this.bot.api.raw.sendWidget({ chat_id: chatId, html, ...options }, this.signal));
       },
-      edit: (chatId, id, text, rich, buttons) => { requireActive(); return this.edit(chatId, id, text, rich, buttons); },
-      editRich: (chatId, id, content) => { requireActive(); return this.editRich(chatId, id, content); },
+      edit: (chatId, id, text, rich, buttons) => edit(() => this.edit(chatId, id, text, rich, buttons)),
+      editRich: (chatId, id, content) => edit(() => this.editRich(chatId, id, content)),
       remove: (chatId, id) => this.remove(chatId, id),
-      typing: async chatId => {
-        requireActive();
-        try { await this.bot.api.sendChatAction(chatId, "typing", options, this.signal); }
-        catch (error) { if (isMissingTopic(error)) block(); throw error; }
-      },
+      typing: chatId => scoped(async () => {
+        await this.bot.api.sendChatAction(chatId, "typing", options, this.signal);
+      }),
       answerCallback: (id, text, alert) => this.answerCallback(id, text, alert),
       download: id => this.download(id),
     };

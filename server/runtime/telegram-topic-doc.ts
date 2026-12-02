@@ -7,7 +7,7 @@ export type TelegramTopicLink = TelegramTopicScope & {
   threadId?: number;
   syncedName?: string;
   deleting?: boolean;
-  // Telegram rejected this destination or returned a different topic after a send.
+  // An unsafe destination without confirmed deletion is never rebuilt automatically.
   unavailable?: boolean;
 };
 
