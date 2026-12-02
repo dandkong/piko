@@ -36,7 +36,7 @@ import {
   readPiInputs,
 } from "./pi-history";
 import { PiMessageEvents } from "./pi-events";
-import { latestSideChatReply } from "./side-chat-reply";
+import { latestChatReply } from "./chat-reply";
 import { assistantDelegationInput, internalInput, visibleInputText } from "./input-origin";
 import type { WorkspaceModelConfig } from "./model-config";
 import { Recovery } from "./conversation-docs";
@@ -683,7 +683,7 @@ export class ConversationView {
         queued,
         latest,
         latestReplyId: this.conversation.id === ROOT_CONVERSATION_ID ? undefined
-          : await latestSideChatReply(this.database, this.conversation.id),
+          : await latestChatReply(this.database, this.conversation.id),
         interruption: recovery.interruption,
         nativeCompactions: (live.compactions ?? []).map((item) => ({
           taskId: item.taskId,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Plus, Settings } from "lucide-react-native";
-import { ASSISTANT_EMOJIS, ASSISTANT_NAME_LIMIT, ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_INSTRUCTIONS_LIMIT, type AssistantDetail, type AssistantDraft, type AssistantSummary } from "../../../../../shared/assistants";
+import { assistantKey, ASSISTANT_EMOJIS, ASSISTANT_NAME_LIMIT, ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_INSTRUCTIONS_LIMIT, type AssistantDetail, type AssistantListItem, type AssistantDraft, type AssistantSummary } from "../../../../../shared/assistants";
 import { apiFetch, readJson } from "../../api/client";
 import { createUuidV4 } from "../../utils/uuid";
 import { radii, useTheme, useThemeStyles, type ThemeColors } from "../../theme";
@@ -30,13 +30,14 @@ async function json<T>(url: string, method = "GET", body?: unknown): Promise<T> 
 }
 export function useAssistants() {
   const { t } = useTranslation();
-  const [items, setItems] = useState<AssistantSummary[]>([]);
+  const [items, setItems] = useState<AssistantListItem[]>([]);
   const [error, setError] = useState("");
   const version = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const refresh = useCallback(async () => {
     const current = ++version.current;
     try {
-      const value = await json<AssistantSummary[]>("/api/assistants");
+      const value = await json<AssistantListItem[]>("/api/assistants");
       if (current !== version.current) return;
       setItems(value);
       setError("");
@@ -44,14 +45,21 @@ export function useAssistants() {
       if (current === version.current) setError(error instanceof Error ? error.message : t("assistant.loadFailed"));
     }
   }, [t]);
+  const sync = useCallback(() => {
+    if (timer.current !== undefined) return;
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      void refresh();
+    }, 60);
+  }, [refresh]);
   useEffect(() => {
     void refresh();
-    return () => { version.current++; };
+    return () => { version.current++; clearTimeout(timer.current); timer.current = undefined; };
   }, [refresh]);
-  return { items, error, refresh };
+  return { items, error, refresh, sync };
 }
-export type AssistantActions = { assistants: AssistantSummary[]; activeAssistantId?: string; assistantError?: string; onRefreshAssistants: () => void; onSelectAssistant: (id: string) => void; onCreateAssistant: () => void; onEditAssistant: (id: string) => void };
-export function AssistantList({ assistants, activeAssistantId, assistantError, onRefreshAssistants, onSelectAssistant, onCreateAssistant, onEditAssistant }: AssistantActions) {
+export type AssistantActions = { assistants: AssistantListItem[]; unreadAssistantKeys: ReadonlySet<string>; activeAssistantId?: string; assistantError?: string; onRefreshAssistants: () => void; onSelectAssistant: (id: string) => void; onCreateAssistant: () => void; onEditAssistant: (id: string) => void };
+export function AssistantList({ assistants, unreadAssistantKeys, activeAssistantId, assistantError, onRefreshAssistants, onSelectAssistant, onCreateAssistant, onEditAssistant }: AssistantActions) {
   const { colors } = useTheme();
   const { t } = useTranslation();
   const { width, height } = useWindowDimensions();
@@ -63,7 +71,7 @@ export function AssistantList({ assistants, activeAssistantId, assistantError, o
   return <View style={{ gap: 2 }}><View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10 }}><Text style={{ color: colors.muted, fontSize: 14 }}>{t("assistant.title")}</Text><Pressable accessibilityRole="button" accessibilityLabel={t("assistant.new")} onPress={onCreateAssistant} style={{ padding: 10 }}><Plus size={19} color={colors.text} /></Pressable></View>
     {assistantError ? <Text onPress={onRefreshAssistants} style={{ color: colors.danger, padding: 12 }}>{assistantError} · {t("side.reload")}</Text> : null}
     {assistants.map(a => <ConversationNavRow key={a.id} title={a.name} emoji={a.emoji || "🤖"}
-      statusTestID="assistant-chat"
+      busy={a.busy} unread={unreadAssistantKeys.has(assistantKey(a.id))} statusTestID="assistant-chat"
       label={a.name} selected={activeAssistantId === a.id} onPress={() => onSelectAssistant(a.id)} testID={`assistant-chat-${a.id}`}
       menuRef={node => { if (node) anchors.current.set(a.id, node); else anchors.current.delete(a.id); }}
       menuLabel={t("assistant.menu", { name: a.name })} menuOpen={menu?.id === a.id} menuTestID="assistant-menu-button"

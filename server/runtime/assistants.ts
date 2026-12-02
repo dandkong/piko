@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
-import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
+import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
+import { readChatActivity } from "./chat-activity";
 import { childScope } from "./background";
 import { setAgentResources } from "./agents/resources";
 import type { StorageMaintenance } from "./storage-maintenance";
@@ -47,8 +48,15 @@ export class Assistants {
     private readonly session: (id: ConversationId, allowDeleting: boolean) => Promise<{ remove(operation: () => Promise<void>): Promise<void> }>,
     private readonly forget: (id: ConversationId) => Promise<void>,
   ) {}
-  async list(): Promise<AssistantSummary[]> {
-    return this.harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.map(assistantSummary), ctx);
+  async list(): Promise<AssistantListItem[]> {
+    return this.harness.commit(async tx => {
+      const items: AssistantListItem[] = [];
+      for (const item of (await tx.doc(AssistantDefinitions)).items) {
+        const activity = item.deleting ? undefined : await readChatActivity(tx, item.conversationId as ConversationId);
+        items.push({ ...assistantSummary(item), busy: !!(activity?.running || activity?.queued) });
+      }
+      return items;
+    }, ctx);
   }
   async detail(id: string): Promise<AssistantDetail> {
     return this.harness.commit(async tx => {

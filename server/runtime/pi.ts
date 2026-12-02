@@ -194,7 +194,7 @@ class PikoRuntime {
         if (opening && (await opening).closed && this.sessions.get(id) === opening) this.sessions.delete(id);
       });
     try {
-      this.notices = new ConversationNotices(harness, this.sideChats);
+      this.notices = new ConversationNotices(harness);
       await this.notices.start();
       this.main = await this.session();
       this.posts = new PostsService(harness, posts.task, background, opened.maintenance, () => this.main.refreshObservation());

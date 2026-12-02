@@ -1,5 +1,5 @@
 import type { SideChat } from "../../shared/side-chats";
-import type { AssistantDraft, AssistantSummary, AssistantDetail } from "../../shared/assistants";
+import type { AssistantDraft, AssistantListItem, AssistantDetail } from "../../shared/assistants";
 import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult } from "../../shared/settings";
 import type { ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
 import type { CompactionEvent, CompactionResult, RuntimeDescription, RuntimeSelection } from "../../shared/runtime";
@@ -97,7 +97,7 @@ export interface SideChatsRuntime {
 }
 export interface AssistantsRuntime {
   assistants: {
-    list(): Promise<AssistantSummary[]>;
+    list(): Promise<AssistantListItem[]>;
     detail(id: string): Promise<AssistantDetail>;
     create(requestId: string, draft: AssistantDraft): Promise<AssistantDetail>;
     update(id: string, draft: AssistantDraft): Promise<AssistantDetail>;

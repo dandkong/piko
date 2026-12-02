@@ -46,7 +46,6 @@ export function useChat(
   translateRef.current = t;
   const [history, setHistory] = useState<HistoryPage>({ messages: [] });
   const [draft, setDraft] = useState("");
-  const [latestReplyId, setLatestReplyId] = useState<string>();
   const [deleted, setDeleted] = useState(false);
   const deletedRef = useRef(false);
   const messages = history.messages;
@@ -114,7 +113,6 @@ export function useChat(
           }
         : next;
     });
-    setLatestReplyId(snapshot.latestReplyId ?? undefined);
     setBusy(snapshot.busy);
     setActivity(snapshot.activity);
     setLoading(false);
@@ -389,7 +387,6 @@ export function useChat(
               : t("chat.waiting");
   return {
     deleted,
-    latestReplyId,
     messages,
     messageKey,
     draft,

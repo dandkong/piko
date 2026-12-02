@@ -2,8 +2,6 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   configure,
-  InboxDoc,
-  LiveDoc,
   type Agent,
   type Harness,
   type ConversationId,
@@ -26,7 +24,8 @@ import {
   SIDE_CHAT_INSTRUCTIONS,
 } from "./side-chats";
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
-import { latestSideChatReply } from "./side-chat-reply";
+import { readChatActivity } from "./chat-activity";
+import { latestChatReply } from "./chat-reply";
 import { logInfo } from "../logging";
 
 const SIDE_CHAT_TITLE_SOURCE_MAX_CHARS = 500;
@@ -56,11 +55,10 @@ export class SideChats {
       for (const { id, title, createdAt, archivedAt } of await sideChats(tx)) {
         if (archivedAt !== null) continue;
         const conversationId = Number(id) as ConversationId;
-        const live = await tx.doc(LiveDoc, conversationId);
-        const inbox = await tx.doc(InboxDoc, conversationId);
+        const { running, queued } = await readChatActivity(tx, conversationId);
         items.push({ id, title, createdAt,
-          busy: !!live.run || inbox.items.some(item => item.mode !== "write"),
-          latestReplyId: await latestSideChatReply(this.database, conversationId),
+          busy: running || queued,
+          latestReplyId: await latestChatReply(this.database, conversationId),
         });
       }
       return items;

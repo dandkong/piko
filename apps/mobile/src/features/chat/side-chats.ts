@@ -1,20 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import type {
   SideChat,
   GenerateSideChatTitle,
 } from "../../../../../shared/side-chats";
-import { API_URL, apiFetch, readJson } from "../../api/client";
+import { apiFetch, readJson } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { createUuidV4 } from "../../utils/uuid";
 import { useTranslation } from "../../i18n";
-
-type SeenReplies = Record<string, string>;
-
-function inForeground() {
-  return Platform.OS === "web" ? document.visibilityState === "visible" : AppState.currentState === "active";
-}
 
 async function request<T>(path: string, value?: unknown, method = value === undefined ? "GET" : "POST", timeoutMs = 10000): Promise<T> {
     const response = await apiFetch(path, {
@@ -38,45 +30,7 @@ export function useSideChats() {
   const version = useRef(0);
   const mounted = useRef(true);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const liveBeforeBaseline = useRef(new Map<string, string>());
   const creation = useRef<string | undefined>(undefined);
-  const [foreground, setForeground] = useState(inForeground);
-  const [seen, setSeen] = useState<SeenReplies | null>();
-  const seenRef = useRef<SeenReplies | null>(undefined);
-  const writes = useRef(Promise.resolve());
-  const seenKey = `piko.side-chat-replies.v1:${API_URL}`;
-  useEffect(() => {
-    let active = true;
-    void writes.current.then(() => AsyncStorage.getItem(seenKey)).then(value => {
-      if (!active) return;
-      const stored: unknown = value ? JSON.parse(value) : null;
-      const records = stored && typeof stored === "object" && !Array.isArray(stored)
-        ? Object.fromEntries(Object.entries(stored).filter(([, id]) => typeof id === "string" && /^[1-9]\d*$/.test(id)))
-        : null;
-      seenRef.current = records;
-      setSeen(records);
-    }).catch(() => { if (active) { seenRef.current = null; setSeen(null); } });
-    return () => { active = false; };
-  }, [seenKey]);
-  const saveSeen = useCallback((value: SeenReplies) => {
-    seenRef.current = value;
-    setSeen(value);
-    writes.current = writes.current.then(() => AsyncStorage.setItem(seenKey, JSON.stringify(value))).catch(() => {});
-  }, [seenKey]);
-  const markSeen = useCallback((id: string, replyId: string) => {
-    const current = seenRef.current;
-    if (!current || !inForeground() || Number(current[id] ?? 0) >= Number(replyId)) return;
-    saveSeen({ ...current, [id]: replyId });
-  }, [saveSeen]);
-  const [hasReplyProjection, setHasReplyProjection] = useState(false);
-  useEffect(() => {
-    if (seen !== null || !hasReplyProjection) return;
-    saveSeen(Object.fromEntries(items.flatMap(item => {
-      const live = liveBeforeBaseline.current.get(item.id);
-      return item.latestReplyId && (!live || BigInt(item.latestReplyId) < BigInt(live)) ? [[item.id, item.latestReplyId]] : [];
-    })));
-    liveBeforeBaseline.current.clear();
-  }, [hasReplyProjection, items, saveSeen, seen]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -93,7 +47,6 @@ export function useSideChats() {
       const value = await request<SideChat[]>("/api/side-chats");
       if (mounted.current && current === version.current) {
         setItems(value);
-        if (value.length > 0 && value.every(item => item.latestReplyId !== undefined)) setHasReplyProjection(true);
         setError("");
       }
     } catch (cause) {
@@ -106,15 +59,6 @@ export function useSideChats() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useEffect(() => {
-    const update = () => setForeground(inForeground());
-    if (Platform.OS === "web") {
-      document.addEventListener("visibilitychange", update);
-      return () => document.removeEventListener("visibilitychange", update);
-    }
-    const listener = AppState.addEventListener("change", update);
-    return () => listener.remove();
-  }, []);
   const sync = useCallback(() => {
     if (refreshTimer.current !== undefined) return;
     refreshTimer.current = setTimeout(() => {
@@ -122,13 +66,6 @@ export function useSideChats() {
       if (mounted.current && !locked.current) void refresh(true);
     }, 60);
   }, [refresh]);
-  const noteReply = useCallback((id: string, replyId: string) => {
-    if (!seenRef.current) liveBeforeBaseline.current.set(id, replyId);
-    ++version.current;
-    setItems(current => current.map(item => item.id === id &&
-      (!item.latestReplyId || BigInt(item.latestReplyId) < BigInt(replyId)) ? { ...item, latestReplyId: replyId } : item));
-    sync();
-  }, [sync]);
   const mutate = async <T extends SideChat | { deletedId: string }>(operation: () => Promise<T>): Promise<T | undefined> => {
     if (locked.current) return;
     locked.current = true;
@@ -142,11 +79,6 @@ export function useSideChats() {
         setLoading(false);
         if ("deletedId" in value) {
           setItems(current => current.filter(item => item.id !== value.deletedId));
-          const current = seenRef.current;
-          if (current && Object.hasOwn(current, value.deletedId)) {
-            const { [value.deletedId]: _removed, ...remaining } = current;
-            saveSeen(remaining);
-          }
         }
         else {
           const chat = value as SideChat;
@@ -186,16 +118,11 @@ export function useSideChats() {
   }, [applyTitle]);
   return {
     items,
-    foreground,
-    seenReady: !!seen,
-    markSeen,
-    unreadIds: new Set(items.filter(item => seen && item.latestReplyId && Number(item.latestReplyId) > Number(seen[item.id] ?? 0)).map(item => item.id)),
     busy,
     loading,
     error,
     refresh,
     sync,
-    noteReply,
     create: () =>
       mutate(async () => {
         const requestId = creation.current ?? createUuidV4();

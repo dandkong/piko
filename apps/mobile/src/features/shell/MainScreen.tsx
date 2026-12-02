@@ -61,28 +61,35 @@ export function MainScreen() {
   const { bottom: bottomSafeInset } = useSafeAreaInsets();
   const desktop = Platform.OS === "web" && width >= webLayout.wideBreakpoint;
   const drawerOpen = !desktop && menuOpen;
+  const activeId = tab === "Chat" ? selectedId : undefined;
   const sides = useSideChats();
   const assistants = useAssistants();
   const [editingAssistant, setEditingAssistant] = useState<string>();
   const { playReplySound } = useReplySound();
+  const [unreadIds, setUnreadIds] = useState<ReadonlySet<string>>(() => new Set());
+  const clearUnread = useCallback((id: string) => {
+    setUnreadIds(current => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
   useConversationNotices(notice => {
-    if (notice.type === "reply-completed") {
-      if (notice.conversationId !== null) sides.noteReply(notice.conversationId, notice.replyId);
-      playReplySound();
-    } else sides.sync();
+    if (notice.type === "ready" || notice.type === "side-chats-changed") sides.sync();
+    if (notice.type === "ready" || notice.type === "assistants-changed") assistants.sync();
+    if (notice.type !== "reply-completed") return;
+    const id = notice.conversationId;
+    if (id !== null && id !== activeId)
+      setUnreadIds(current => current.has(id) ? current : new Set([...current, id]));
+    playReplySound();
   });
   useEffect(() => {
     if (desktop) setMenuOpen(false);
   }, [desktop]);
   const sideChatsRef = useRef(sides.items);
   sideChatsRef.current = sides.items;
-  const activeId = tab === "Chat" ? selectedId : undefined;
   const chat = activeChat?.id === activeId ? activeChat?.chat : undefined;
-  const { foreground, markSeen, seenReady } = sides;
-  const loadedReplyId = chat?.latestReplyId && chat.messages.some(message => message.id === chat.latestReplyId && message.role === "assistant") ? chat.latestReplyId : undefined;
-  useEffect(() => {
-    if (foreground && seenReady && !drawerOpen && !settingsOpen && !attachmentPreview && activeId && loadedReplyId) markSeen(activeId, loadedReplyId);
-  }, [activeId, attachmentPreview, drawerOpen, foreground, loadedReplyId, markSeen, seenReady, settingsOpen]);
   const onActiveChat = useCallback(
     (id: string | undefined, value: ChatStore) => {
       setActiveChat({ id, chat: value });
@@ -108,6 +115,7 @@ export function MainScreen() {
     else setVisitedTabs(current => current.includes(value) ? current : [...current, value]);
   };
   const selectChat = (id: string) => {
+    clearUnread(id);
     Keyboard.dismiss();
     setAttachmentPreview(undefined);
     setArtifactPreview(undefined);
@@ -139,6 +147,7 @@ export function MainScreen() {
     setSelectedId(current => current === id ? undefined : current);
     try {
       if (await sides.remove(id)) {
+        clearUnread(id);
         setVisited(current => current.filter(value => value !== id));
       }
     } catch (cause) {
@@ -153,9 +162,10 @@ export function MainScreen() {
     if (!id || !activeChat.chat.deleted) return;
     setSelectedId(current => current === id ? undefined : current);
     setVisited(current => current.filter(value => value !== id));
+    clearUnread(id);
     if (assistantId(id) !== undefined) void assistants.refresh();
     else void sides.refresh();
-  }, [activeChat?.id, activeChat?.chat.deleted, assistants.refresh, sides.refresh]);
+  }, [activeChat?.id, activeChat?.chat.deleted, assistants.refresh, sides.refresh, clearUnread]);
   const navigationActions: SideChatActions & AssistantActions & {
     activeTab: AppTab;
     onSelectTab: (value: AppTab) => void;
@@ -172,7 +182,8 @@ export function MainScreen() {
     onEditAssistant: id => { setMenuOpen(false); setEditingAssistant(id); },
     onSelectTab: selectTab,
     sideChats: sides.items,
-    unreadSideChatIds: sides.unreadIds,
+    unreadSideChatIds: unreadIds,
+    unreadAssistantKeys: unreadIds,
     deletingSideChatId,
     sideChatBusy: sides.busy,
     sideChatLoading: sides.loading,
@@ -216,7 +227,7 @@ export function MainScreen() {
             onClose={() => setSettingsOpen(false)}
             onToast={showToast}
           />
-          {editingAssistant && <AssistantEditor key={editingAssistant} id={editingAssistant} onClose={() => setEditingAssistant(undefined)} onSaved={a => { setEditingAssistant(undefined); void assistants.refresh(); selectChat(assistantKey(a.id)); }} onDeleted={id => { const key = assistantKey(id); setEditingAssistant(undefined); setSelectedId(current => current === key ? undefined : current); setVisited(current => current.filter(value => value !== key)); void assistants.refresh(); }} />}
+          {editingAssistant && <AssistantEditor key={editingAssistant} id={editingAssistant} onClose={() => setEditingAssistant(undefined)} onSaved={a => { setEditingAssistant(undefined); void assistants.refresh(); selectChat(assistantKey(a.id)); }} onDeleted={id => { const key = assistantKey(id); clearUnread(key); setEditingAssistant(undefined); setSelectedId(current => current === key ? undefined : current); setVisited(current => current.filter(value => value !== key)); void assistants.refresh(); }} />}
           <AttachmentPreviewPanel file={attachmentPreview} onClose={() => setAttachmentPreview(undefined)} />
           <PostPreviewPanel post={postPreview} onClose={() => setPostPreview(undefined)} />
           <TaskExecutionPreviewPanel target={executionPreview} onClose={() => setExecutionPreview(undefined)} />
