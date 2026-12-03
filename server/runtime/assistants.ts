@@ -12,7 +12,12 @@ import { ensureAgentMemory } from "../workspace";
 import { setAgentResources, workspaceAgentResources } from "./agents/resources";
 import type { StorageMaintenance } from "./storage-maintenance";
 
-export type AssistantRecord = AssistantSummary & { conversationId: number; deleting?: boolean };
+export type AssistantRecord = AssistantSummary & {
+  conversationId: number;
+  deleting?: boolean;
+  model?: NonNullable<import("../../shared/settings").AssistantModelPreferences["model"]>;
+  thinking?: import("../../shared/runtime").ThinkingLevel;
+};
 export const AssistantDefinitions = defineDoc<{ items: AssistantRecord[] }>({
   kind: "piko.assistants", version: 1, scope: "session",
   checkpointWhen: () => false, initial: () => ({ items: [] }),

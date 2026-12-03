@@ -157,10 +157,6 @@ export async function openRuntime(
         const id = item.conversationId as ConversationId;
         await configure(tx, id, {
           cwd: paths.workspace,
-          ...(preferred && selected && {
-            model: { provider: selected.provider, modelId: selected.id },
-            thinkingLevel: preferred.thinking ?? "off",
-          }),
           ...assistantScope(rootAgent),
         });
       }

@@ -1,3 +1,4 @@
+import type { AssistantModelPreferences, AssistantModelSettings } from "../../../shared/settings";
 import type { RuntimeDescription } from "../../../shared/runtime";
 import type { ConversationStore } from "../../chat/conversations";
 import { RuntimeBusyError, type ConversationRuntime, type SettingsRuntime } from "../../runtime/types";
@@ -10,9 +11,11 @@ type Address = { chatId: string; messageId: string };
 export type TelegramCallback = Address & {
   callbackId: string; actorId: string; chatType: string; data: string; threadId?: number; business?: boolean;
 };
+type Description = RuntimeDescription & { preferences?: AssistantModelPreferences };
+type AssistantModels = { read(): Promise<AssistantModelSettings>; save(patch: Partial<AssistantModelPreferences>): Promise<AssistantModelSettings> };
 type Menu = Address & {
   token: string; createdAt: number; working: boolean; actions: Set<string>;
-  description: RuntimeDescription; kind: "models" | "thinking";
+  description: Description; kind: "models" | "thinking";
 };
 export class TelegramMenuError extends Error {}
 const rows = (buttons: TelegramKeyboard[number], columns: number): TelegramKeyboard =>
@@ -22,10 +25,16 @@ type View = { text: string; buttons: TelegramKeyboard };
 /** Ephemeral, source-bound menus. Issued indices keep referring to the same catalog snapshot. */
 export class TelegramMenus {
   private readonly menus = new Map<string, Menu>();
-  constructor(private readonly store: ConversationStore, private readonly runtime: Pick<ConversationRuntime, "describe" | "configure"> & Pick<SettingsRuntime, "settings">, private readonly api: TelegramTransport) {}
+  constructor(private readonly store: ConversationStore, private readonly runtime: Pick<ConversationRuntime, "describe" | "configure"> & Pick<SettingsRuntime, "settings">, private readonly api: TelegramTransport, private readonly assistant?: AssistantModels) {}
 
-  async open(address: Address, kind: Menu["kind"], description?: RuntimeDescription): Promise<void> {
-    description ??= await this.runtime.describe();
+  private async describe(): Promise<Description> {
+    if (!this.assistant) return this.runtime.describe();
+    const [description, settings] = await Promise.all([this.runtime.describe(), this.assistant.read()]);
+    return { ...description, selection: settings.effective ?? undefined, preferences: settings.preferences, models: settings.availableModels };
+  }
+
+  async open(address: Address, kind: Menu["kind"], description?: Description): Promise<void> {
+    description ??= await this.describe();
     description = { ...description, models: [...description.models].sort((a, b) =>
       a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) };
     const menu: Menu = { ...address, token: crypto.randomUUID().slice(0, 12), createdAt: Date.now(), working: false,
@@ -48,8 +57,8 @@ export class TelegramMenus {
       const model = description.models.find(item => item.provider === selected?.provider && item.id === selected?.model);
       text = `${selectionText(description)}\n\nChoose thinking level:`;
       const levels = model?.thinkingLevels ?? [];
-      buttons = levels.length <= 1 ? [] : rows(levels.map((level, index) => ({
-        text: `${level}${level === (selected?.thinking ?? "off") ? " ✓" : ""}`, callbackData: data(`think:${index}`),
+      buttons = !levels.length || (levels.length === 1 && !this.assistant) ? [] : rows(levels.map((level, index) => ({
+        text: `${level}${level === (description.preferences ? description.preferences.thinking : selected?.thinking ?? "off") ? " ✓" : ""}`, callbackData: data(`think:${index}`),
       })), 3);
       if (!model) text = `${selectionText(description)}\n\nChoose a model with /models first.`;
       else if (levels.length <= 1) text = `${selectionText(description)}\n\nCurrent model does not support adjustable thinking levels.`;
@@ -62,7 +71,7 @@ export class TelegramMenus {
       const visible = models.slice(page * TELEGRAM_MENU_PAGE_SIZE, (page + 1) * TELEGRAM_MENU_PAGE_SIZE);
       text = `${selectionText(description)}\n\nChoose a model from ${singleLine(provider, TELEGRAM_BUTTON_LABEL_LIMIT) ?? provider}:${pages > 1 ? `\nPage ${page + 1}/${pages}` : ""}`;
       buttons = rows(visible.map(({ model, index }) => ({
-        text: singleLine(`${model.name}${sameModel(description.selection, { provider: model.provider, model: model.id }) ? " ✓" : ""}`, TELEGRAM_BUTTON_LABEL_LIMIT) ?? "Model",
+        text: singleLine(`${model.name}${sameModel(description.preferences ? description.preferences.model ?? undefined : description.selection, { provider: model.provider, model: model.id }) ? " ✓" : ""}`, TELEGRAM_BUTTON_LABEL_LIMIT) ?? "Model",
         callbackData: data(`model:${index}:${page.toString(36)}:${providersPage.toString(36)}`),
       })), 2);
       if (pages > 1) {
@@ -94,6 +103,13 @@ export class TelegramMenus {
       }
       if (!providers.length) text = "No available models. Check your model configuration and credentials, then restart Piko.";
     }
+    const preferences = description.preferences;
+    if (preferences && (menu.kind === "thinking" || provider === undefined)) {
+      const follows = (menu.kind === "thinking" ? preferences.thinking : preferences.model) === null;
+      buttons.unshift([{ text: `Use default${follows ? " ✓" : ""}`, callbackData: data("default") }]);
+    }
+    if (preferences?.thinking && description.selection && preferences.thinking !== description.selection.thinking)
+      text = `${text}\nSaved thinking level: ${preferences.thinking} (not supported by this model).`;
     return { text, buttons };
   }
   private async edit(menu: Menu, view: View) {
@@ -103,7 +119,7 @@ export class TelegramMenus {
   }
   async handle(callback: TelegramCallback): Promise<void> {
     this.prune();
-    const match = /^p:([\da-f-]{12}):(home|providers:[0-9a-z]+|provider:\d+:[0-9a-z]+|models:\d+:[0-9a-z]+:[0-9a-z]+|model:\d+:[0-9a-z]+:[0-9a-z]+|think:\d+)$/.exec(callback.data);
+    const match = /^p:([\da-f-]{12}):(default|home|providers:[0-9a-z]+|provider:\d+:[0-9a-z]+|models:\d+:[0-9a-z]+:[0-9a-z]+|model:\d+:[0-9a-z]+:[0-9a-z]+|think:\d+)$/.exec(callback.data);
     const menu = match && this.menus.get(match[1]);
     if (!menu || menu.chatId !== callback.chatId || menu.messageId !== callback.messageId || !menu.actions.has(callback.data)) {
       await this.api.answerCallback(callback.callbackId, `Menu expired. Reopen ${menu?.kind === "thinking" ? "/thinking" : menu ? "/models" : "the command"}.`, false); return;
@@ -113,13 +129,13 @@ export class TelegramMenus {
     let applied = false;
     let deferred = false;
     const action = match![2];
-    const setting = action.startsWith("think:") ? "thinking" : "model";
+    const setting = menu.kind === "thinking" ? "thinking" : "model";
     try {
       if (action === "home" || action.startsWith("provider:") || action.startsWith("providers:") || action.startsWith("models:")) {
         await this.api.answerCallback(callback.callbackId);
         // Refresh the current selection, but never reorder or replace an issued menu's indices.
-        const current = await this.runtime.describe();
-        menu.description = { ...menu.description, selection: current.selection };
+        const current = await this.describe();
+        menu.description = { ...menu.description, selection: current.selection, preferences: current.preferences };
         const parts = action.split(":");
         const providers = [...new Set(menu.description.models.map(model => model.provider))].sort();
         if (parts[0] === "provider") {
@@ -141,12 +157,17 @@ export class TelegramMenus {
       const index = Number(parts[1]);
       const providersPage = parts[0] === "model" ? Number.parseInt(parts[3]!, 36) : 0;
       const description = await this.store.changeRuntime(async () => {
-        const current = await this.runtime.describe();
-        if (setting === "model") {
+        const current = await this.describe();
+        if (action === "default") {
+          if (!this.assistant) throw new TelegramMenuError("This setting has no default.");
+          await this.assistant.save(setting === "model" ? { model: null } : { thinking: null });
+        } else if (setting === "model") {
           const target = menu.description.models[index];
-          const model = current.models.find(model => model.provider === target.provider && model.id === target.id);
+          const model = target && current.models.find(model => model.provider === target.provider && model.id === target.id);
           if (!model) throw new TelegramMenuError("Model unavailable. Reopen /models.");
-          await this.runtime.configure({ provider: model.provider, model: model.id });
+          const selection = { provider: model.provider, model: model.id };
+          if (this.assistant) await this.assistant.save({ model: selection });
+          else await this.runtime.configure(selection);
         } else {
           if (!sameModel(current.selection, menu.description.selection)) throw new TelegramMenuError("Model changed. Reopen /thinking.");
           const selected = menu.description.selection!;
@@ -154,9 +175,11 @@ export class TelegramMenus {
           const thinking = model.thinkingLevels[index];
           if (!current.models.find(model => sameModel({ provider: model.provider, model: model.id }, selected))?.thinkingLevels.includes(thinking))
             throw new TelegramMenuError("Thinking level unavailable. Reopen /thinking.");
-          await this.runtime.configure({ thinking });
+          if (this.assistant) await this.assistant.save({ thinking });
+          else await this.runtime.configure({ thinking });
         }
         applied = true;
+        if (this.assistant) return this.describe();
         const active = await this.runtime.describe();
         const settings = await this.runtime.settings();
         const selected = settings.mainModel;
@@ -165,7 +188,12 @@ export class TelegramMenus {
           (activeSelection.thinking ?? "off") !== (selected.thinking ?? "off"));
         return { ...active, selection: selected ?? active.selection };
       });
-      menu.description = { ...menu.description, selection: description.selection };
+      menu.description = { ...menu.description, selection: description.selection, preferences: description.preferences };
+      if (this.assistant) {
+        await this.edit(menu, this.view(menu, undefined, providersPage));
+        await this.api.answerCallback(callback.callbackId, "Saved for this assistant.");
+        return;
+      }
       if (menu.kind === "thinking") {
         await this.edit(menu, this.view(menu));
         await this.api.answerCallback(callback.callbackId, deferred
@@ -175,11 +203,11 @@ export class TelegramMenus {
         const selected = description.selection!;
         const model = description.models.find(model => sameModel({ provider: model.provider, model: model.id }, selected));
         const adjustable = (model?.thinkingLevels.length ?? 0) > 1;
-        await this.edit(menu, { text: `${deferred ? "Main model saved; it will apply after the current reply:" : "Selected model:"}\n${selectionText(description)}${adjustable ? "\n\nUse /thinking to adjust its thinking level." : ""}`,
+        await this.edit(menu, { text: `${deferred ? "Default model saved; it will apply after the current reply:" : "Selected model:"}\n${selectionText(description)}${adjustable ? "\n\nUse /thinking to adjust its thinking level." : ""}`,
           buttons: [[{ text: "Back to providers", callbackData: `p:${menu.token}:providers:${providersPage.toString(36)}` }]] });
         await this.api.answerCallback(callback.callbackId, deferred
-          ? "Main model saved. It will apply after the current reply."
-          : `Main model set to ${model?.name ?? selected.model}`);
+          ? "Default model saved. It will apply after the current reply."
+          : `Default model set to ${model?.name ?? selected.model}`);
         // Keep model navigation available while offering the actual supported, clamped thinking level.
         if (adjustable) await this.open(callback, "thinking", description);
       }

@@ -1,3 +1,4 @@
+import { assistantId } from "../../../../../shared/assistants";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createUuidV4 } from "../../utils/uuid";
 import { isRequestId } from "../../../../../shared/chat";
@@ -383,7 +384,7 @@ export function useChat(
           : busy
             ? busyStatus
             : connected
-              ? modelReady ? "" : t("chat.noModel")
+              ? modelReady || assistantId(conversationId) !== undefined ? "" : t("chat.noModel")
               : t("chat.waiting");
   return {
     deleted,

@@ -100,6 +100,9 @@ export interface AssistantsRuntime {
     remove(id: string): Promise<void>;
     session(id: string): Promise<ChatSession>;
     compact(id: string): Promise<CompactionResult>;
+    describe(id: string): Promise<RuntimeDescription>;
+    modelSettings(id: string): Promise<import("../../shared/settings").AssistantModelSettings>;
+    saveModelSettings(id: string, patch: unknown): Promise<import("../../shared/settings").AssistantModelSettings>;
   };
 }
 /** The application composition root owns one runtime and its lifecycle. */

@@ -10,13 +10,16 @@ export async function settingsSnapshot(
   config: WorkspaceModelConfig,
   state: ModelSettingsState,
 ): Promise<ModelSettingsSnapshot> {
-  const models = await config.models.getAvailable();
   return {
     ...state,
     currentModel: agent.model ? { provider: agent.model.provider, model: agent.model.modelId, thinking: agent.thinkingLevel } : null,
-    availableModels: models.map(model => ({
-      provider: model.provider, id: model.id, name: model.name, imageInput: model.input.includes("image"),
-      contextWindow: model.contextWindow, thinkingLevels: getSupportedThinkingLevels(model),
-    })),
+    availableModels: await availableModelChoices(config),
   };
+}
+
+export async function availableModelChoices(config: WorkspaceModelConfig) {
+  return (await config.models.getAvailable()).map(model => ({
+    provider: model.provider, id: model.id, name: model.name, imageInput: model.input.includes("image"),
+    contextWindow: model.contextWindow, thinkingLevels: getSupportedThinkingLevels(model),
+  }));
 }

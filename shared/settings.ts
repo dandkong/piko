@@ -24,3 +24,15 @@ export type SaveModelSettingsResult = {
   snapshot: ModelSettingsSnapshot;
   pendingConversations: number;
 };
+
+export type AssistantModelPreferences = {
+  model: Pick<ModelSelection, "provider" | "model"> | null;
+  thinking: ThinkingLevel | null;
+};
+
+export type AssistantModelSettings = {
+  preferences: AssistantModelPreferences;
+  effective: ModelSelection | null;
+  mainModel: ModelSelection | null;
+  availableModels: RuntimeDescription["models"];
+};

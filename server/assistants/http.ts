@@ -10,7 +10,7 @@ export async function assistantRequest(
   forget: (id: string) => Promise<void>,
 ): Promise<Response | undefined> {
   const path = new URL(request.url).pathname;
-  const match = /^\/api\/assistants\/([^/]+)$/.exec(path);
+  const match = /^\/api\/assistants\/([^/]+)(\/model)?$/.exec(path);
   if (path !== "/api/assistants" && !match) return undefined;
   if (!match) {
     if (request.method === "GET") return json(await runtime.assistants.list());
@@ -22,6 +22,12 @@ export async function assistantRequest(
     }
   } else {
     const id = match[1]!;
+    if (match[2]) {
+      if (request.method === "GET") return json(await runtime.assistants.modelSettings(id));
+      if (request.method === "PATCH")
+        return json(await runtime.assistants.saveModelSettings(id, await readObjectBody(request, maxBytes)));
+      return json({ error: "Not found." }, 404);
+    }
     if (request.method === "GET") return json(await runtime.assistants.detail(id));
     if (request.method === "PATCH") {
       const draft = validateAssistantDraft(await readObjectBody(request, maxBytes));

@@ -9,7 +9,7 @@ import { radii, useTheme, useThemeStyles, type ThemeColors } from "../../theme";
 import { useTranslation } from "../../i18n";
 import { FormInput } from "../../components/FormInput";
 import { FloatingPanel } from "../../components/FloatingPanel";
-import { SettingsRow, SettingsSection } from "../settings/SettingsSection";
+import { SettingsRow } from "../settings/SettingsSection";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppScrollView } from "../../components/AppScrollView";
 import { TactilePressable } from "../../components/TactilePressable";
@@ -17,6 +17,7 @@ import { DangerTextButton, PrimaryTextButton, TextButton } from "../../component
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
 import { ConversationNavRow } from "./ConversationNavRow";
 import { AnchoredMenuContent } from "../../components/AnchoredMenu";
+import { AssistantSettingsCard } from "./AssistantModelSettings";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 
 const emojiRowHeight = 38;
@@ -163,7 +164,7 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
             </TextButton>
           </View>
         </View>
-        <SettingsSection testID="assistant-fields">
+        <AssistantSettingsCard id={id !== "new" && loaded ? id : undefined}>
           <SettingsRow label={t("assistant.name")}>{input("name", ASSISTANT_NAME_LIMIT)}</SettingsRow>
           <View style={styles.field}>
             <Text style={styles.label}>{t("assistant.description")}</Text>
@@ -173,7 +174,7 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
             <Text style={styles.label}>{t("assistant.instructions")}</Text>
             {input("instructions", ASSISTANT_INSTRUCTIONS_LIMIT)}
           </View>
-        </SettingsSection>
+        </AssistantSettingsCard>
         {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         <View style={styles.actions}>
           <PrimaryTextButton label={saveLabel} disabled={!canSave} onPress={() => void save()} />

@@ -10,7 +10,7 @@ import {
 import type { WorkspacePaths } from "../workspace";
 import type { RuntimeSelection } from "../../shared/runtime";
 import type { AssistantSubagentsRuntime, AppRuntime } from "./types";
-import { RuntimeBusyError } from "./types";
+import { ModelConfigurationError, RuntimeBusyError } from "./types";
 import { DurableChatSession } from "./conversation-session";
 import { createSubagentRuntime } from "./subagents/runtime";
 import { delegationStatus, listDelegations } from "./subagents/delegations";
@@ -45,6 +45,7 @@ import { AppEventHub } from "../app-events/hub";
 import { ConversationNotices } from "./conversation-notices";
 import { openRuntime } from "./bootstrap";
 import { settingsSnapshot } from "./settings";
+import { assistantModelSettings, readAssistantModelPatch } from "./assistant-models";
 import { ModelSettingsStore, SettingsValidationError } from "../settings/configuration";
 import type { SaveModelSettings } from "../../shared/settings";
 import type { ModelSelection } from "../../shared/runtime";
@@ -248,7 +249,7 @@ class PikoRuntime {
         if (assistant) {
           if (assistant.deleting && !allowDeleting) throw new AssistantError("Assistant is being deleted.", 409);
         } else await requireSideChat(tx, String(id));
-        return assistant ? { deleting: assistant.deleting === true } : undefined;
+        return assistant ? { id: assistant.id, deleting: assistant.deleting === true } : undefined;
       }, ctx);
     let opening = this.sessions.get(id);
     if (!opening) {
@@ -274,6 +275,7 @@ class PikoRuntime {
                   throw new SideChatError("This side chat is archived.", 409);
               }, ctx);
           },
+          assistant ? async () => (await this.assistantModelSettings(assistant.id)).effective ?? undefined : undefined,
         );
         try {
           await value.init();
@@ -327,6 +329,35 @@ class PikoRuntime {
   async settings() {
     return settingsSnapshot(await this.main.native.agent(ctx), this.config, await this.settingsStore.snapshot());
   }
+  async assistantModelSettings(id: string) {
+    const preferences = await this.harness.commit(async tx => {
+      const { model, thinking } = await requireAssistant(tx, id);
+      return { model: model && { provider: model.provider, model: model.model }, thinking };
+    }, ctx);
+    return assistantModelSettings(this.config, preferences);
+  }
+  async saveAssistantModelSettings(id: string, input: unknown) {
+    const patch = readAssistantModelPatch(input);
+    if (patch.model) {
+      const { provider, model } = patch.model;
+      const available = await this.config.models.getAvailable(provider);
+      if (!available.some(item => item.id === model)) throw new AssistantError("The selected model is unavailable.", 422);
+    }
+    await this.harness.commit(async tx => {
+      const item = await requireAssistant(tx, id);
+      if (patch.model === null) delete item.model;
+      else if (patch.model) item.model = patch.model;
+      if (patch.thinking === null) delete item.thinking;
+      else if (patch.thinking !== undefined) item.thinking = patch.thinking;
+    }, ctx);
+    const result = await this.assistantModelSettings(id);
+    const session = await this.assistantSession(id);
+    // A busy conversation keeps its current model. Fresh admissions resolve settings again.
+    if (!session.isStreaming && result.effective) await session.syncConfiguredModel().catch(error => {
+      if (!(error instanceof RuntimeBusyError) && !(error instanceof ModelConfigurationError)) throw error;
+    });
+    return result;
+  }
   private async validateSettingsSelection(selection: ModelSelection | null) {
     if (!selection) return;
     const model = this.config.models.getModel(selection.provider, selection.model);
@@ -374,7 +405,7 @@ class PikoRuntime {
         try {
           const session = await opening;
           if (session.closed) continue;
-          await session.syncConfiguredMain();
+          await session.syncConfiguredModel();
         } catch {
           pendingConversations++;
         }
@@ -390,7 +421,7 @@ class PikoRuntime {
     const requested = "provider" in selection
       ? selection
       : current && { provider: current.provider, model: current.model, thinking: selection.thinking };
-    if (!requested) throw new SettingsValidationError("尚未选择主模型，请从设置中选择模型后再调整思考强度。");
+    if (!requested) throw new SettingsValidationError("尚未选择默认模型，请从设置中选择模型后再调整思考强度。");
     const model = await requireAvailableModel(this.config.models, requested);
     const thinking = requested.thinking ?? clampThinkingLevel(model, current?.thinking ?? "off");
     const snapshot = await this.settingsStore.snapshot();
@@ -472,6 +503,9 @@ export function createPiRuntime(
       remove: async id => (await get()).assistants.remove(id),
       session: async id => (await get()).assistantSession(id),
       compact: async id => (await (await get()).assistantSession(id)).compact(),
+      modelSettings: async id => (await get()).assistantModelSettings(id),
+      saveModelSettings: async (id, patch) => (await get()).saveAssistantModelSettings(id, patch),
+      describe: async id => (await (await get()).assistantSession(id)).describe(),
     },
     sideChats: {
       list: async () => (await get()).sideChats.list(),

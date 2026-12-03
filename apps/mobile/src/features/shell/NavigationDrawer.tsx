@@ -81,12 +81,8 @@ function NavigationPanel({
       style={[styles.panel, docked ? styles.docked : styles.sliding, { width }]}
       testID={docked ? "desktop-sidebar" : "navigation-drawer"}
     >
-      <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
-        <Text style={styles.title}>Piko</Text>
-      </View>
-
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 12 }]}
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
         testID={docked ? "desktop-sidebar-scroll" : undefined}
@@ -169,20 +165,6 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
     backgroundColor: colors.canvas,
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.drawerEdge,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 22,
-    paddingTop: 22,
-    paddingBottom: 18,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: -1,
-    color: colors.text,
   },
   scroll: {
     flex: 1,

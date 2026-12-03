@@ -59,9 +59,15 @@ export class TelegramChannel {
     }
   }
 
-  private createMenus(store: ConversationStore, api: TelegramTransport, conversationId?: string): Menus {
+  private createMenus(store: ConversationStore, api: TelegramTransport, conversationId?: string, assistantId?: string): Menus {
     return {
-      menus: new TelegramMenus(store, this.runtime, api),
+      menus: new TelegramMenus(store, assistantId ? {
+        describe: () => this.runtime.assistants.describe(assistantId),
+        configure: selection => this.runtime.configure(selection), settings: () => this.runtime.settings(),
+      } : this.runtime, api, assistantId ? {
+        read: () => this.runtime.assistants.modelSettings(assistantId),
+        save: patch => this.runtime.assistants.saveModelSettings(assistantId, patch),
+      } : undefined),
       // Background work belongs to the conversation whose menu opened it.
       subagentMenus: new TelegramSubagentMenus({ subagents: () => this.runtime.subagents(conversationId) }, api),
       skillMenus: new TelegramSkillMenus(this.runtime, api),
@@ -74,7 +80,7 @@ export class TelegramChannel {
     if (!topic) return this.mainMenus;
     let value = this.topicMenus.get(topic.threadId);
     if (!value) {
-      value = this.createMenus(topic.store, topic.api, String(topic.conversationId));
+      value = this.createMenus(topic.store, topic.api, String(topic.conversationId), topic.assistantId);
       this.topicMenus.set(topic.threadId, value);
       if (this.topicMenus.size > 32) this.topicMenus.delete(this.topicMenus.keys().next().value!);
     }
@@ -153,16 +159,16 @@ export class TelegramChannel {
       return;
     }
     try {
-      if (!(await this.runtime.isModelReady())) {
+      if (!topic?.assistantId && !(await this.runtime.isModelReady())) {
         const settings = await this.runtime.settings();
         if (!settings.mainModel)
-          feedback("尚未选择主模型。请先发送 /models 选择模型，再重新发送消息。");
+          feedback("尚未选择默认模型。请先发送 /models 选择模型，再重新发送消息。");
         else
-          feedback("当前主模型不可用，请检查部署中的模型目录和凭据后重试。");
+          feedback("当前默认模型不可用，请检查部署中的模型目录和凭据后重试。");
         return;
       }
     } catch {
-      feedback("暂时无法确认主模型状态，请稍后重试。");
+      feedback("暂时无法确认默认模型状态，请稍后重试。");
       return;
     }
     const paths: string[] = [];
@@ -187,8 +193,8 @@ export class TelegramChannel {
     } catch (error) {
       if (error instanceof RuntimeBusyError) { feedback("Piko is busy with maintenance. Wait for it to finish, then resend your message."); return; }
       if (error instanceof ModelConfigurationError) {
-        feedback(error.message.startsWith("尚未选择主模型")
-          ? "尚未选择主模型。请先发送 /models 选择模型，再重新发送消息。"
+        feedback(error.message.startsWith("尚未选择模型")
+          ? "尚未选择模型。请先发送 /models 选择模型，再重新发送消息。"
           : error.message);
         return;
       }
@@ -230,8 +236,12 @@ export class TelegramChannel {
     else if (command === "status") {
       // Same fields in every entry; only the conversation behind the snapshot differs.
       const [snapshot, description, settings] = await Promise.all([
-        store.snapshot(), this.runtime.describe(), this.runtime.settings(),
+        store.snapshot(), topic?.assistantId ? this.runtime.assistants.describe(topic.assistantId) : this.runtime.describe(), this.runtime.settings(),
       ]);
+      if (topic?.assistantId && !snapshot.busy) {
+        const chosen = await this.runtime.assistants.modelSettings(topic.assistantId);
+        description.selection = chosen.effective ?? undefined;
+      }
       text = formatStatus(snapshot, description, settings);
     } else if (command === "models" || command === "thinking") {
       await menus.menus.open(message, command); return;

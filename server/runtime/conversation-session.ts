@@ -1,5 +1,4 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { getSupportedThinkingLevels, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
   type Conversation,
   type Storage,
@@ -11,6 +10,7 @@ import {
 import type {
   CompactionResult,
   RuntimeDescription,
+  ModelSelection,
 } from "../../shared/runtime";
 import type { ChatSendMode } from "../../shared/chat";
 import type { WorkspacePaths } from "../workspace";
@@ -33,6 +33,7 @@ import { ConversationControl } from "./conversation-control";
 import { ConversationView, submissionReceipt } from "./conversation-view";
 import { Recovery } from "./conversation-docs";
 import { logInfo, logWarn } from "../logging";
+import { availableModelChoices } from "./settings";
 
 /** One conversation's facade; Runtime owns its lifetime and the shared Harness. */
 export class DurableChatSession implements ChatSession {
@@ -51,6 +52,7 @@ export class DurableChatSession implements ChatSession {
     private readonly config: WorkspaceModelConfig,
     private readonly searchConfigured: boolean,
     private readonly assertWritable: () => Promise<void> = async () => {},
+    private readonly configuredModel: () => Promise<ModelSelection | undefined> = async () => config.main,
   ) {
     this.control = new ConversationControl(
       harness,
@@ -130,10 +132,10 @@ export class DurableChatSession implements ChatSession {
       await this.requireCurrentAgent();
       return;
     }
-    await this.syncConfiguredMain();
+    await this.syncConfiguredModel();
   }
-  syncConfiguredMain() {
-    return this.control.maintain(() => this.applyMainModel());
+  syncConfiguredModel() {
+    return this.control.maintain(() => this.applyConfiguredModel());
   }
   snapshot(options?: { limit: number }) {
     return this.view.snapshot(options);
@@ -295,12 +297,12 @@ export class DurableChatSession implements ChatSession {
     })());
   }
 
-  private async applyMainModel() {
-    const profile = this.config.main;
+  private async applyConfiguredModel() {
+    const profile = await this.configuredModel();
     if (!profile)
-      throw new ModelConfigurationError("尚未选择主模型，请先在设置中选择一个模型。");
+      throw new ModelConfigurationError("尚未选择模型，请先在设置中选择一个模型。");
     const model = await requireAvailableModel(this.config.models, profile).catch(() => {
-      throw new ModelConfigurationError("主模型当前不可用，请检查部署中的模型目录和凭据。");
+      throw new ModelConfigurationError("当前模型不可用，请检查模型设置及部署凭据。");
     });
     const current = await this.conversation.agent(ctx);
     const thinking = profile.thinking ?? "off";
@@ -336,16 +338,7 @@ export class DurableChatSession implements ChatSession {
           thinking: agent.thinkingLevel,
         },
       }),
-      models: (await this.config.models.getAvailable()).map((model) => ({
-        provider: model.provider,
-        id: model.id,
-        name: model.name,
-        imageInput: model.input.includes("image"),
-        contextWindow: model.contextWindow,
-        thinkingLevels: getSupportedThinkingLevels(
-          model,
-        ) as ModelThinkingLevel[],
-      })),
+      models: await availableModelChoices(this.config),
       skills: resources.skills,
     };
   }
@@ -356,12 +349,10 @@ export class DurableChatSession implements ChatSession {
   }
 
   private async requireCurrentAgent() {
-    if (!this.config.main)
-      throw new ModelConfigurationError("尚未选择主模型，请先在设置中选择一个模型。");
-    if (!this.control.isBusy) return this.applyMainModel();
+    if (!this.control.isBusy) return this.applyConfiguredModel();
     const agent = await this.conversation.agent(ctx);
     if (!agent.model)
-      throw new Error("当前会话尚未配置模型；本轮结束后将应用主模型设置。");
+      throw new Error("当前会话尚未配置模型；本轮结束后将应用模型设置。");
     await requireAvailableModel(this.config.models, {
       provider: agent.model.provider,
       model: agent.model.modelId,
@@ -371,6 +362,7 @@ export class DurableChatSession implements ChatSession {
 
   compact(): Promise<CompactionResult> {
     return this.control.maintain(async () => {
+      await this.applyConfiguredModel();
       const task = await this.conversation.compact(undefined, ctx);
       try {
         return await compactionResult(this.harness, task);
