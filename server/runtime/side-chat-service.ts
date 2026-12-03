@@ -21,7 +21,6 @@ import {
   SideChatError,
   requireSideChat,
   sideChats,
-  SIDE_CHAT_INSTRUCTIONS,
 } from "./side-chats";
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { readChatActivity } from "./chat-activity";
@@ -81,7 +80,7 @@ export class SideChats {
         model: rootAgent.model,
         thinkingLevel: rootAgent.thinkingLevel,
         ...sideChatScope(rootAgent),
-        instructions: SIDE_CHAT_INSTRUCTIONS,
+        instructions: null,
       });
       await setAgentResources(tx, created.id, workspaceAgentResources(this.workspace));
       const metadata = await tx.doc(SideChatDoc, created.id);

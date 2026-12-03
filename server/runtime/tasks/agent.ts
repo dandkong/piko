@@ -11,7 +11,7 @@ import type { InputSource } from "../types";
 import { TaskContext, type TaskBinding } from "./context";
 
 function resources(files: TaskFiles, taskId: string): AgentResourcePolicy {
-  return { core: false, guidance: false, memory: [join(files.directory(taskId), "MEMORY.md")], skills: "workspace" };
+  return { guidance: false, memory: [join(files.directory(taskId), "MEMORY.md")], skills: "workspace" };
 }
 function policy(binding: TaskBinding, child: ConversationId): BackgroundJobPolicy {
   return {

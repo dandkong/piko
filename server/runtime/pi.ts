@@ -77,7 +77,8 @@ class PikoRuntime {
   private searchConfigured = false;
   private tasks!: DurableAssistantTasks;
   private posts!: PostsService;
-  private memory?: MemoryCurationService;
+  private memoryTask!: ReturnType<typeof createMemoryCurationExtension>["task"];
+  private readonly memorySessions = new Map<ConversationId, DurableChatSession>();
   private wiki?: MemoryCurationService;
   private retention?: StorageRetentionService;
   private mcp?: McpManager;
@@ -124,10 +125,11 @@ class PikoRuntime {
     });
     const memory = createMemoryCurationExtension({
       workspace: this.paths.workspace,
-      bindings: () => this.main?.bindings ?? new Map(),
+      bindings: owner => this.memorySessions.get(owner)?.bindings ?? new Map(),
       background,
       coding,
     });
+    this.memoryTask = memory.task;
     const wiki = createWikiCurationExtension({ workspace: this.paths.workspace,
       bindings: () => this.main?.bindings ?? new Map(), background, coding });
     const web = createWebTools(env, { settings: settings.tools });
@@ -154,6 +156,7 @@ class PikoRuntime {
       createSubagentTools(children, background),
       createTaskTools(() => this.tasks),
       memory.extension,
+      memory.guard,
       wiki.extension,
       sessionSearch,
       createSentAttachmentTools(new AttachmentStore(join(this.paths.state, "attachments"))),
@@ -191,7 +194,10 @@ class PikoRuntime {
       (id, allowDeleting) => this.session(id, allowDeleting),
       async id => {
         const opening = this.sessions.get(id);
-        if (opening && (await opening).closed && this.sessions.get(id) === opening) this.sessions.delete(id);
+        if (opening && (await opening).closed && this.sessions.get(id) === opening) {
+          this.sessions.delete(id);
+          this.memorySessions.delete(id);
+        }
       });
     try {
       this.notices = new ConversationNotices(harness);
@@ -210,12 +216,6 @@ class PikoRuntime {
         opened.maintenance,
         background,
       );
-      this.memory = new MemoryCurationService(
-        harness,
-        memory.task,
-        () => this.main.bindings,
-      );
-      this.main.attachMemory(this.memory);
       this.wiki = new MemoryCurationService(harness, wiki.task, () => this.main.bindings, undefined, WikiCurationDoc);
       this.main.attachMemory(this.wiki);
       await this.tasks.recoverDeletions();
@@ -223,7 +223,11 @@ class PikoRuntime {
       await this.assistants.recoverDeletions();
       this.posts.start();
       this.tasks.start();
-      await this.memory.start();
+      const activeAssistants = await harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting).map(item => item.conversationId as ConversationId), ctx);
+      for (const id of activeAssistants) {
+        try { await this.session(id); }
+        catch (error) { if (!(error instanceof AssistantError && (error.status === 404 || error.status === 409))) throw error; }
+      }
       await this.wiki.start();
       this.retention = new StorageRetentionService(harness, opened.maintenance);
       await this.retention.start();
@@ -235,12 +239,13 @@ class PikoRuntime {
 
   async session(id = ROOT_CONVERSATION_ID, allowDeleting = false): Promise<DurableChatSession> {
     if (this.closing) throw new Error("Piko is shutting down.");
-    if (id !== ROOT_CONVERSATION_ID)
+    const assistant = id === ROOT_CONVERSATION_ID ? undefined :
       await this.harness.commit(async tx => {
         const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === id);
         if (assistant) {
           if (assistant.deleting && !allowDeleting) throw new AssistantError("Assistant is being deleted.", 409);
         } else await requireSideChat(tx, String(id));
+        return assistant ? { deleting: assistant.deleting === true } : undefined;
       }, ctx);
     let opening = this.sessions.get(id);
     if (!opening) {
@@ -269,8 +274,15 @@ class PikoRuntime {
         );
         try {
           await value.init();
+          if (id === ROOT_CONVERSATION_ID || assistant && !assistant.deleting) {
+            const memory = new MemoryCurationService(this.harness, this.memoryTask, () => value.bindings, undefined, undefined, id);
+            value.attachMemory(memory);
+            this.memorySessions.set(id, value);
+            await memory.start();
+          }
           return value;
         } catch (error) {
+          this.memorySessions.delete(id);
           await value.dispose();
           throw error;
         }
@@ -392,7 +404,7 @@ class PikoRuntime {
     if (this.closed) return this.closed;
     this.closing = true;
     this.closed = (async () => {
-      this.memory?.close();
+      for (const session of this.memorySessions.values()) session.stopMemory();
       this.wiki?.close();
       try {
         await this.retention?.close();

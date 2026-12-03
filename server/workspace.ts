@@ -37,6 +37,32 @@ export function isWithin(root: string, target: string): boolean {
   );
 }
 
+export function agentMemoryPaths(workspace: string, assistantId = "piko") {
+  if (assistantId !== "piko" && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(assistantId))
+    throw new Error("Invalid assistant memory directory ID.");
+  const directory = join(workspace, "agents", assistantId);
+  return { directory, user: join(workspace, "USER.md"), memory: join(directory, "MEMORY.md"), events: join(directory, "events") };
+}
+
+function ensureWorkspaceDirectory(workspace: string, path: string) {
+  mkdirSync(path, { recursive: true });
+  if (realpathSync(path) !== path || !isWithin(workspace, path))
+    throw new Error(`Invalid workspace directory: ${relative(workspace, path)}`);
+}
+
+function ensureGuidanceFile(path: string, template: string) {
+  try { writeFileSync(path, template, { flag: "wx" }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  if (!lstatSync(path).isFile()) throw new Error(`Workspace guidance must be a regular file: ${path}`);
+}
+
+export function ensureAgentMemory(workspace: string, assistantId?: string) {
+  const paths = agentMemoryPaths(workspace, assistantId);
+  for (const directory of [join(workspace, "agents"), paths.directory, paths.events]) ensureWorkspaceDirectory(workspace, directory);
+  ensureGuidanceFile(paths.memory, "# Long-Term Memory\n");
+  return paths;
+}
+
 /** No overwrite: repeated startup keeps user-authored files and rejects type conflicts. */
 export function initializeWorkspace(paths: WorkspacePaths): WorkspacePaths {
   mkdirSync(paths.workspace, { recursive: true });
@@ -66,29 +92,11 @@ export function initializeWorkspace(paths: WorkspacePaths): WorkspacePaths {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
   }
-  for (const directory of [
-    ".agents",
-    ".agents/skills",
-    "memory",
-    "projects",
-    "artifacts",
-  ]) {
-    const path = join(workspace, directory);
-    mkdirSync(path, { recursive: true });
-    if (!isWithin(workspace, realpathSync(path)))
-      throw new Error(`Workspace directory escapes its root: ${directory}`);
-  }
-  for (const name of ["AGENTS.md", "MEMORY.md"]) {
-    const path = join(workspace, name);
-    const template = readGuidance(join(paths.resources, "templates"), name);
-    try {
-      writeFileSync(path, template, { flag: "wx" });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (!lstatSync(path).isFile())
-      throw new Error(`Workspace guidance must be a regular file: ${name}`);
-  }
+  for (const directory of ["skills", "projects", "artifacts"])
+    ensureWorkspaceDirectory(workspace, join(workspace, directory));
+  for (const name of ["AGENTS.md", "USER.md"])
+    ensureGuidanceFile(join(workspace, name), readGuidance(join(paths.resources, "templates"), name));
+  ensureAgentMemory(workspace);
   return { ...paths, home: realpathSync(paths.home), workspace, state };
 }
 

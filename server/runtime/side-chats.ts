@@ -8,8 +8,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { SideChat } from "../../shared/side-chats";
 
-export const SIDE_CHAT_INSTRUCTIONS =
-  "This is an independent side chat. Share workspace guidance, memory and skills, but not the main chat transcript. Do not curate global memory or manage saved tasks. You may delegate independent background work; its results return only to this side chat, never to the main chat. Shared workspace tools are not a sandbox.";
+export const SIDE_CHAT_ROLE = "This is an independent side chat. Work with the user in the context of the current conversation.";
 
 /** Product metadata only. History, execution and submission identities stay native. */
 export const SideChatDoc = defineDoc<{

@@ -5,7 +5,7 @@ import { configure, defineDoc, defineExtension, defineTask, ROOT_CONVERSATION_ID
   type ConversationId, type TaskRuntime } from "@earendil-works/pi-durable";
 import { buildWikiCurationPrompt } from "../domain/wiki-curation";
 import { backgroundAgent, type BackgroundSelection } from "./background";
-import { collectMainChatBatch } from "./chat-batch";
+import { collectChatBatch } from "./chat-batch";
 import type { CodingExtension } from "./coding-tools";
 import { NO_AGENT_RESOURCES, setAgentResources } from "./agents/resources";
 import { type CurationInput, type CurationCheckpoint, type CurationResult, type MemoryCurationState } from "./memory-curation";
@@ -48,8 +48,8 @@ export function createWikiCurationExtension(options: { workspace: string; bindin
     phases: { curation: async (record, runtime, ctx) => {
       let uncertain = false;
       try {
-        let batch: Awaited<ReturnType<typeof collectMainChatBatch>> | undefined;
-        await runtime.commit(async tx => { batch = await collectMainChatBatch(tx, { from: record.input.fromEntryId,
+        let batch: Awaited<ReturnType<typeof collectChatBatch>> | undefined;
+        await runtime.commit(async tx => { batch = await collectChatBatch(tx, { from: record.input.fromEntryId,
           through: record.input.throughEntryId, timezone: record.input.timezone, bindings: options.bindings(), now: record.input.requestedAt }); return undefined; }, ctx);
         if (batch?.messages.length) {
           const parent = await runtime.agent(ctx);

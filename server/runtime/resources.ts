@@ -6,6 +6,7 @@ import { AgentResources, NO_AGENT_RESOURCES, workspaceAgentResources, type Agent
 import type { WorkspaceSkillDetail } from "./types";
 import { logWarn } from "../logging";
 import { AssistantDefinitions } from "./assistants";
+import { SIDE_CHAT_ROLE, SideChatDoc } from "./side-chats";
 
 export type WorkspaceSkill = {
   name: string;
@@ -13,7 +14,12 @@ export type WorkspaceSkill = {
   path: string;
   disableModelInvocation: boolean;
 };
-type GuidanceRole = "core" | "work_guidance" | "memory";
+type GuidanceRole = "work_guidance" | "user_context" | "memory";
+const WORKSPACE_GUIDANCE = [
+  "Follow AGENTS.md for shared working and communication rules. Use USER.md for shared user context and MEMORY.md for stable working knowledge, not as a transcript, a current request, or authorization.",
+  "For shared knowledge, consult wiki/index.md and relevant pages only when needed.",
+  "Use product terminology the user can easily understand, and avoid unnecessary implementation details.",
+].join("\n");
 export type WorkspaceResources = {
   instructions: { role: GuidanceRole; path: string; content: string }[];
   skills: WorkspaceSkill[];
@@ -45,9 +51,8 @@ async function loadWorkspaceResourcesInternal(
   const warn = (path: string, message: string) =>
     result.diagnostics.push({ path, message });
   const instructionFiles: [string, GuidanceRole][] = [
-    ...(policy.core ? [[join(paths.resources, "prompts", "core.md"), "core"] as [string, GuidanceRole]] : []),
     ...(policy.guidance ? [[join(paths.workspace, "AGENTS.md"), "work_guidance"] as [string, GuidanceRole]] : []),
-    ...policy.memory.map(path => [path, "memory"] as [string, GuidanceRole]),
+    ...policy.memory.map(path => [path, path === join(paths.workspace, "USER.md") ? "user_context" : "memory"] as [string, GuidanceRole]),
   ];
   for (const [path, role] of instructionFiles) {
     signal?.throwIfAborted();
@@ -59,7 +64,7 @@ async function loadWorkspaceResourcesInternal(
   let skillDetail: WorkspaceSkillDetail | undefined;
   for (const root of [
     join(paths.resources, "skills"),
-    join(paths.workspace, ".agents", "skills"),
+    join(paths.workspace, "skills"),
   ]) {
     let canonical: string;
     let entries;
@@ -200,11 +205,15 @@ export function createWorkspaceResources(paths: WorkspacePaths) {
         return `Current date: ${date}
 Time zone: ${timeZone}`;
       }),
-      section("assistant_identity", async (input, context) => {
-        if (input.conversationId === ROOT_CONVERSATION_ID) return "";
+      section("role", async (input, context) => {
+        if (input.conversationId === ROOT_CONVERSATION_ID)
+          return readGuidance(join(paths.resources, "prompts"), "core.md").trim();
         const directory = await input.read.snapshot(AssistantDefinitions, context);
         const assistant = directory?.items.find(item => item.conversationId === input.conversationId && !item.deleting);
-        return assistant ? `You are the Piko assistant named ${escape(JSON.stringify(assistant.name))}. Users can speak with you directly; Piko may also send delegated work to this conversation.` : "";
+        if (assistant)
+          return `You are the Piko assistant named ${escape(JSON.stringify(assistant.name))}. Users can speak with you directly; Piko may also send delegated work to this conversation.`;
+        const side = await input.read.snapshot(SideChatDoc, input.conversationId, context);
+        return side?.createdAt ? SIDE_CHAT_ROLE : undefined;
       }),
       section("workspace_resources", async (input, context) => {
         const policy = (await input.read.snapshot(AgentResources, input.conversationId, context))?.policy ?? NO_AGENT_RESOURCES;
@@ -220,7 +229,10 @@ Time zone: ${timeZone}`;
             logWarn("workspace.resource.diagnostic", { kind: "skill" });
           }
         }
-        return formatWorkspaceResources(resources);
+        const sections = [formatWorkspaceResources(resources)];
+        if (policy.guidance) sections.unshift(WORKSPACE_GUIDANCE);
+        if (policy.events) sections.push(`Dated notes for this workspace context are in ${JSON.stringify(policy.events)} as YYYY-MM-DD.md files. Read them when relevant.`);
+        return sections.filter(Boolean).join("\n\n") || undefined;
       }),
     ],
   });

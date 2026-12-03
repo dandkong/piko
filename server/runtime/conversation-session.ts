@@ -107,10 +107,14 @@ export class DurableChatSession implements ChatSession {
   attachMemory(service: MemoryCurationService) {
     this.memoryCurationServices.push(service);
   }
+  stopMemory() {
+    for (const service of this.memoryCurationServices.splice(0)) service.close();
+  }
   receiveReport(operation: () => Promise<void>) {
     return this.control.receiveReport(operation);
   }
   async remove(operation: () => Promise<void>) {
+    this.stopMemory();
     try {
       await this.control.remove(operation);
       this.emit({ type: "deleted" });
@@ -284,6 +288,7 @@ export class DurableChatSession implements ChatSession {
   }
   dispose(): Promise<void> {
     return (this.closing ??= (async () => {
+      this.stopMemory();
       await this.control.close();
       await this.view.close();
       this.listeners.clear();

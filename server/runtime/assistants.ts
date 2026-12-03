@@ -5,7 +5,8 @@ import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_L
 import { telegramTopicLinks } from "./telegram-topic-doc";
 import { readChatActivity } from "./chat-activity";
 import { assistantScope } from "./background";
-import { setAgentResources } from "./agents/resources";
+import { ensureAgentMemory } from "../workspace";
+import { setAgentResources, workspaceAgentResources } from "./agents/resources";
 import type { StorageMaintenance } from "./storage-maintenance";
 
 export type AssistantRecord = AssistantSummary & { conversationId: number; deleting?: boolean };
@@ -80,8 +81,9 @@ export class Assistants {
       }
       const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
       await configure(tx, conversation.id, { cwd: this.workspace, model: root.model, thinkingLevel: root.thinkingLevel, ...assistantScope(root), instructions: draft.instructions });
-      await setAgentResources(tx, conversation.id, { core: false, guidance: true, memory: [], skills: "workspace" });
       const item: AssistantRecord = { id: randomUUID(), name: draft.name, description: draft.description, ...(draft.emoji === undefined ? {} : { emoji: draft.emoji }), conversationId: Number(conversation.id) };
+      ensureAgentMemory(this.workspace, item.id);
+      await setAgentResources(tx, conversation.id, workspaceAgentResources(this.workspace, item.id));
       (await tx.doc(AssistantDefinitions)).items.push(item);
       receipt.id = item.id; receipt.hash = hash;
       return { ...assistantSummary(item), instructions: draft.instructions };

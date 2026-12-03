@@ -31,7 +31,7 @@ Piko 不单独配置 Durable retry 或 compaction；使用所锁定版本的默�
 
 ## 技能与指导
 
-技能来自工作区 `.agents/skills/<name>/SKILL.md` 和应用内建技能，同名时工作区优先；正文按需读取。工作区的 `AGENTS.md` 和 `MEMORY.md` 分别保存助手指导和长期记忆。Piko 不自动加载祖先指导、个人 Pi CLI 资源或工作区代码扩展。详见[资源与工具](../features/workspace.md#资源与工具)。
+技能来自工作区 `skills/<name>/SKILL.md` 和应用内建技能，同名时工作区优先；正文按需读取。工作区的 `AGENTS.md` 和 `USER.md` 保存共享指导与用户认知；各助手的长期记忆放在自己的 `agents/` 子目录。Piko 不自动加载祖先指导、个人 Pi CLI 资源或工作区代码扩展。详见[资源与工具](../features/workspace.md#资源与工具)。
 
 ## 边界
 

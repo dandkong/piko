@@ -17,7 +17,7 @@ export async function createPikoCodingTools(): Promise<CodingExtension> {
   }
 }
 
-/** Memory review edits files directly; a shell is not needed to maintain two Markdown paths. */
+/** Memory review edits files directly; a shell is not needed to maintain Markdown files. */
 export function curatorTools(coding: CodingExtension) {
   return (coding.tools ?? []).filter(tool => tool.name !== "bash");
 }

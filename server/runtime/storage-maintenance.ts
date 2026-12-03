@@ -266,7 +266,7 @@ export class StorageMaintenance {
     });
   }
 
-  /** Only known transient work: root delegations, memory review, and unpublished post generations.
+  /** Only known transient work: root delegations, per-conversation memory review, and unpublished post generations.
    * Saved-task/side-chat executions and published post research follow their business owner instead. */
   async retentionCandidates(): Promise<RetentionTarget[]> {
     const graph = await this.graph();
@@ -278,9 +278,9 @@ export class StorageMaintenance {
     return result;
   }
   private async retentionKind(graph: Graph, task: NativeTask): Promise<RetentionTarget["kind"] | undefined> {
-    if (task.state.status !== "terminal" || !task.background || task.owner !== undefined ||
-      task.conversationId !== ROOT_CONVERSATION_ID && graph.conversations.some(row => row.id === task.conversationId)) return;
+    if (task.state.status !== "terminal" || !task.background || task.owner !== undefined) return;
     if (task.kind === "piko.memory-curation" || task.kind === "piko.wiki-curation") return "memory";
+    if (task.conversationId !== ROOT_CONVERSATION_ID && graph.conversations.some(row => row.id === task.conversationId)) return;
     if (task.kind === POSTS_GENERATION_KIND) {
       const post = await this.database.get<{ id: number }>(
         "SELECT id FROM entries WHERE conversation_id=? AND json_extract(record,'$.kind')=? AND json_extract(record,'$.data.generationTaskId')=? LIMIT 1",
@@ -316,7 +316,7 @@ export class StorageMaintenance {
     if (tasks.some(task => task.state.status !== "terminal" || task.endedAt === undefined || task.endedAt > cutoff)) return;
     if (target.kind === "memory") {
       const row = (await this.documentRecords()).find(record => record.kind === task.kind &&
-        record.scope.kind === "conversation" && record.scope.conversationId === ROOT_CONVERSATION_ID && record.retiredAt === undefined);
+        record.scope.kind === "conversation" && record.scope.conversationId === task.conversationId && record.retiredAt === undefined);
       if ((row && (await this.value(row))?.activeTaskId) === target.taskId) return;
     }
     for (const record of await this.documentRecords()) if (record.kind === "piko.subagent-control" &&

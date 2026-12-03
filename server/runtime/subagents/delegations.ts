@@ -9,7 +9,7 @@ import { BackgroundJob, type BackgroundJobPolicy } from "./documents";
 import { backgroundJobs, jobFacts, recentActivity, type JobFacts } from "./queries";
 import type { SubagentRuntime } from "./runtime";
 
-const resources: AgentResourcePolicy = { core: false, guidance: false, memory: [], skills: "workspace" };
+const resources: AgentResourcePolicy = { guidance: false, memory: [], skills: "workspace" };
 const policy = (child: ConversationId, title?: string): BackgroundJobPolicy => ({
   kind: "delegation", ...(title ? { title } : {}), continuable: true,
   report: { heading: `Background subagent ${child}.\n\n`, deliver: "origin" },

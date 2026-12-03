@@ -1,22 +1,23 @@
-import { join } from "node:path";
+import { agentMemoryPaths } from "../../workspace";
 import { defineDoc, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 
 /** Prompt inputs only. These choices do not restrict file, network or credential access. */
 export type AgentResourcePolicy = {
-  core: boolean;
   guidance: boolean;
   /** Explicit guidance-file paths; not a second copy of their contents. */
   memory: string[];
+  events?: string;
   /** Workspace skill index, an explicit name allowlist, or [] for no skills. */
   skills: "workspace" | string[];
 };
 
 export const NO_AGENT_RESOURCES: AgentResourcePolicy = {
-  core: false, guidance: false, memory: [], skills: [],
+  guidance: false, memory: [], skills: [],
 };
 
-export function workspaceAgentResources(workspace: string): AgentResourcePolicy {
-  return { core: true, guidance: true, memory: [join(workspace, "MEMORY.md")], skills: "workspace" };
+export function workspaceAgentResources(workspace: string, assistantId?: string): AgentResourcePolicy {
+  const paths = agentMemoryPaths(workspace, assistantId);
+  return { guidance: true, memory: [paths.user, paths.memory], events: paths.events, skills: "workspace" };
 }
 
 /** AgentDoc remains the authority for model, cwd, instructions, extensions and tools. */

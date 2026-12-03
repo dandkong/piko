@@ -1,25 +1,25 @@
 import { ROOT_CONVERSATION_ID, type Cursor, type EntryId, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
 import { CHAT_BATCH_MAX_INPUT_CHARS, localDate, type ChatBatchMessage } from "../domain/chat-batch";
-import { internalInput } from "./input-origin";
+import { assistantDelegationInput, internalInput } from "./input-origin";
 import { messageText } from "./pi-history";
 import { codePointLength } from "../text";
 
 export type CollectedBatch = { messages: ChatBatchMessage[]; userMessageCount: number; throughEntryId: number; budgetReached: boolean };
 
-/** Newest entry ID of the root conversation; background work uses it as a high-water cursor. */
-export async function rootHighWater(tx: Tx): Promise<number> {
-  const page = await tx.scanEntries({ conversationId: ROOT_CONVERSATION_ID, order: "descending" }, 1);
+/** Newest entry ID of the selected conversation; background work uses it as a high-water cursor. */
+export async function chatHighWater(tx: Tx, owner = ROOT_CONVERSATION_ID): Promise<number> {
+  const page = await tx.scanEntries({ conversationId: owner, order: "descending" }, 1);
   return page.items[0]?.id ?? 0;
 }
 
-/** Collect user-visible root chat text. Exclude explicitly internal background-result inputs, but retain the main assistant's visible replies. */
-export async function collectMainChatBatch(tx: Tx, input: {
-  from: number; through: number; timezone: string; bindings: ReadonlyMap<number, string>; now: number;
+/** Collect user-visible text for one conversation. Exclude explicitly internal background-result inputs, but retain the assistant's visible replies. */
+export async function collectChatBatch(tx: Tx, input: {
+  owner?: typeof ROOT_CONVERSATION_ID; from: number; through: number; timezone: string; bindings: ReadonlyMap<number, string>; now: number;
 }): Promise<CollectedBatch> {
-  const { from, through, timezone, bindings, now } = input;
+  const { owner = ROOT_CONVERSATION_ID, from, through, timezone, bindings, now } = input;
   const entries: EntryRecord[] = []; let cursor: Cursor | undefined;
   if (through > from) do {
-    const page = await tx.scanEntries({ conversationId: ROOT_CONVERSATION_ID, minEntryId: (from + 1) as EntryId,
+    const page = await tx.scanEntries({ conversationId: owner, minEntryId: (from + 1) as EntryId,
       maxEntryId: through as EntryId, order: "ascending" }, 500, cursor);
     entries.push(...page.items); cursor = page.next;
   } while (cursor);
@@ -28,7 +28,7 @@ export async function collectMainChatBatch(tx: Tx, input: {
   for (const entry of entries) {
     if (entry.kind !== "pi.user") continue;
     const requestId = bindings.get(entry.id);
-    if (!await internalInput(tx, requestId)) continue;
+    if (!assistantDelegationInput(requestId) && !await internalInput(tx, requestId, owner)) continue;
     internalUsers.add(entry.id);
   }
 

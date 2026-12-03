@@ -9,7 +9,7 @@ import {
   type ConversationId,
   type Registry,
 } from "@earendil-works/pi-durable";
-import type { WorkspacePaths } from "../workspace";
+import { ensureAgentMemory, type WorkspacePaths } from "../workspace";
 import { TaskFiles } from "../task-files";
 import { openRuntimeStorage } from "./storage";
 import { runtimePaths } from "./config/paths";
@@ -20,12 +20,12 @@ import { assistantScope, sideChatScope } from "./background";
 import { AssistantDefinitions } from "./assistants";
 import { initializeTaskAgent, markTaskInterrupted } from "./tasks/agent";
 import { initializeDelegation } from "./subagents/delegations";
-import { initializeAgentResources, workspaceAgentResources } from "./agents/resources";
+import { setAgentResources, workspaceAgentResources } from "./agents/resources";
 import {
   requireAvailableModel,
   type WorkspaceModelConfig,
 } from "./model-config";
-import { sideChats, SIDE_CHAT_INSTRUCTIONS } from "./side-chats";
+import { sideChats } from "./side-chats";
 import { WorkspaceExecutionEnv } from "./execution-env";
 import { logError, logInfo } from "../logging";
 import { WikiCurationDoc } from "./wiki-curation";
@@ -129,13 +129,13 @@ export async function openRuntime(
     const recovery = await prepareRestart(harness, recoveryIds);
     for (const id of recovery.interruptedIds)
       if (!interrupted.includes(id)) interrupted.push(id);
+    for (const assistant of assistants) if (!assistant.deleting) ensureAgentMemory(paths.workspace, assistant.id);
     const rootAgent = await root.agent(ctx);
     await harness.commit(async (tx) => {
       const files = new TaskFiles(paths.workspace);
       for (const owner of chatIds) {
-        await initializeAgentResources(tx, owner, assistants.some(item => item.conversationId === owner)
-          ? { core: false, guidance: true, memory: [], skills: "workspace" }
-          : workspaceAgentResources(paths.workspace));
+        const assistant = assistants.find(item => item.conversationId === owner);
+        if (!assistant?.deleting) await setAgentResources(tx, owner, workspaceAgentResources(paths.workspace, assistant?.id));
         for (const id of await subagentIds(tx, owner)) {
           if (!(await initializeTaskAgent(tx, id, files))) await initializeDelegation(tx, id);
         }
@@ -151,7 +151,7 @@ export async function openRuntime(
             thinkingLevel: preferred.thinking ?? "off",
           }),
           ...sideChatScope(rootAgent),
-          instructions: SIDE_CHAT_INSTRUCTIONS,
+          instructions: null,
         });
       for (const item of assistants) {
         const id = item.conversationId as ConversationId;

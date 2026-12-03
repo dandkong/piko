@@ -1,7 +1,6 @@
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
 import type { Tx } from "@earendil-works/pi-durable";
-import { readGuidance } from "../../workspace";
+import { agentMemoryPaths, readGuidance } from "../../workspace";
 import { localDate } from "../../domain/chat-batch";
 import { postPage } from "./queries";
 
@@ -10,7 +9,8 @@ export async function postContext(tx: Tx, workspace: string, now: number) {
   const today = localDate(now, timezone);
   const date = new Date(`${today}T12:00:00Z`);
   const dailyMemories: { date: string; content: string }[] = [];
-  const directory = join(workspace, "memory");
+  const paths = agentMemoryPaths(workspace);
+  const directory = paths.events;
   try {
     const info = lstatSync(directory);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Invalid daily memory directory.");
@@ -22,7 +22,8 @@ export async function postContext(tx: Tx, workspace: string, now: number) {
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   return {
     asOf: now, timezone,
-    memory: { path: "MEMORY.md", content: readGuidance(workspace, "MEMORY.md") },
+    user: { path: "USER.md", content: readGuidance(workspace, "USER.md") },
+    memory: { path: "agents/piko/MEMORY.md", content: readGuidance(paths.directory, "MEMORY.md") },
     dailyMemories,
     recentPosts: (await postPage(tx, undefined, 10)).posts,
   };
