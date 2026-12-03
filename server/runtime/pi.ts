@@ -208,10 +208,11 @@ class PikoRuntime {
         harness,
         this.paths.workspace,
         children,
-        async () => {
-          if (this.closing) throw new Error("Piko is shutting down.");
-          if (!this.main.canReport) throw new RuntimeBusyError();
-          await this.main.ensureReady();
+        async owner => {
+          const session = await this.session(owner);
+          if (!session.canReport) throw new RuntimeBusyError();
+          await session.ensureReady();
+          return session.native.agent(ctx);
         },
         opened.maintenance,
         background,

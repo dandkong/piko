@@ -86,16 +86,9 @@ export class TelegramSubagentMenus {
   }
 
   async handle(callback: TelegramCallback): Promise<void> {
-    // Legacy callback forms from older list menus are still understood. Old page buttons
-    // reopen the new latest-four view rather than trying to restore an in-memory page.
     const current = /^s:(list|detail:(\d+))$/.exec(callback.data);
-    const legacy = /^s:[\da-f-]{12}:(back|page:\d+|detail:(\d+))$/.exec(callback.data);
-    const action = current
-      ? current[1] === "list" ? "list" : "detail"
-      : legacy
-        ? legacy[1] === "detail" ? "detail" : "list"
-        : undefined;
-    const id = current?.[2] ?? legacy?.[2];
+    const action = current ? current[1] === "list" ? "list" : "detail" : undefined;
+    const id = current?.[2];
     if (!action || action === "detail" && !id) {
       await this.api.answerCallback(callback.callbackId, "Menu expired. Reopen /subagent.", false);
       return;

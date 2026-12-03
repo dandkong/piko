@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
-import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearRuntimeTemp, migrateSentAttachments } from "./startup-files";
+import { clearRuntimeTemp } from "./startup-files";
 import { AttachmentStore } from "../attachments/store";
 import { sentAttachmentRequest } from "../attachments/sent-http";
 import { attachmentRequest } from "../attachments/http";
@@ -15,28 +14,6 @@ async function temporaryState(run: (state: string) => Promise<void>) {
 }
 
 describe("startup storage preparation", () => {
-  test("moves old snapshots without changing their IDs or incoming files, and is repeatable", () => temporaryState(async state => {
-    const old = join(state, "sent-attachments"), target = join(state, "attachments"), id = randomUUID();
-    await mkdir(old); await mkdir(target);
-    await writeFile(join(old, id), "old snapshot"); await writeFile(join(target, "incoming.txt"), "incoming");
-    expect(await migrateSentAttachments(state)).toBe(1);
-    expect(await readFile(join(target, id), "utf8")).toBe("old snapshot");
-    expect(await readFile(join(target, "incoming.txt"), "utf8")).toBe("incoming");
-    expect(await migrateSentAttachments(state)).toBe(0);
-    await expect(lstat(old)).rejects.toThrow();
-  }));
-
-  test("resumes an interrupted move without overwriting a different file", () => temporaryState(async state => {
-    const old = join(state, "sent-attachments"), target = join(state, "attachments"), id = randomUUID();
-    await mkdir(old); await mkdir(target);
-    await writeFile(join(old, id), "snapshot"); await link(join(old, id), join(target, id));
-    expect(await migrateSentAttachments(state)).toBe(1);
-    await mkdir(old); await writeFile(join(old, id), "different");
-    await expect(migrateSentAttachments(state)).rejects.toThrow();
-    expect(await readFile(join(old, id), "utf8")).toBe("different");
-    expect(await readFile(join(target, id), "utf8")).toBe("snapshot");
-  }));
-
   test("both incoming and assistant files use the common store and audio preview", () => temporaryState(async state => {
     const store = new AttachmentStore(join(state, "attachments"));
     const source = join(state, "tone.mp3");

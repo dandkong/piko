@@ -121,12 +121,8 @@ export function createSubagentRuntime(options: {
       )
         input = candidate;
     }
-    return input?.requestId
-      ? {
-          ...(await tx.doc(InputOrigin, conversationId, input.requestId, null))
-            .source,
-        }
-      : { channel: "app" };
+    const source = input?.requestId ? (await tx.doc(InputOrigin, conversationId, input.requestId, null)).source : undefined;
+    return source ? { ...source } : { channel: "app" };
   }
   const Anchor = defineTask<null, { phase: "done" }, null>({
     name: ANCHOR_KIND,
@@ -360,7 +356,7 @@ export function createSubagentRuntime(options: {
   async function spawn(tx: Tx, spec: {
     owner: ConversationId;
     agent: ChildAgentSpec;
-    source: InputSource;
+    source?: InputSource;
     message: string | ((child: ConversationId) => string);
     policy: (child: ConversationId) => BackgroundJobPolicy;
   }) {
@@ -375,7 +371,7 @@ export function createSubagentRuntime(options: {
     const instruction = typeof spec.message === "string" ? spec.message : spec.message(child);
     await tx.createTask(
       Reporter,
-      { child, message: instruction, epoch: 0, source: spec.source },
+      { child, message: instruction, epoch: 0, ...(spec.source && { source: spec.source }) },
       { ownership: { kind: "conversation" }, conversationId, background: true },
     );
     return child;

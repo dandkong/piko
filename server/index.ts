@@ -6,7 +6,7 @@ import { ConversationStores } from "./chat/stores";
 import { createPiRuntime } from "./runtime/pi";
 import { initializeWorkspace } from "./workspace";
 import { acquireBackendLock } from "./domain/backend-lock";
-import { clearRuntimeTemp, migrateSentAttachments } from "./runtime/startup-files";
+import { clearRuntimeTemp } from "./runtime/startup-files";
 import { TelegramBot } from "./channels/telegram/bot";
 import { join, resolve } from "node:path";
 import { createWebHandler } from "./web";
@@ -58,8 +58,6 @@ try {
 }
 process.on("exit", releaseLock);
 try {
-  const migrated = await migrateSentAttachments(paths.state);
-  if (migrated) logInfo("attachments.migration.completed", { migrated });
   await clearRuntimeTemp(paths.state);
   logInfo("runtime.temp.cleaned");
 } catch {

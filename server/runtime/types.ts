@@ -39,7 +39,7 @@ export interface ChatSession {
 export interface AssistantTasksRuntime {
   list(): Promise<AssistantTask[]>;
   detail(id: string, before?: string): Promise<AssistantTaskDetail>;
-  command(command: AssistantTaskCommand, source?: InputSource): Promise<AssistantTaskReceipt>;
+  command(command: AssistantTaskCommand): Promise<AssistantTaskReceipt>;
   result(id: string, executionId: string): Promise<TaskExecutionDetail>;
 }
 export type SubagentStatus = "working" | "interrupted" | "stopped" | "failed" | "finished";

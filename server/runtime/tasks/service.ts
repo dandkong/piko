@@ -22,7 +22,7 @@ import {
   latestDue,
   nextDue,
 } from "../../domain/tasks";
-import type { InputSource, AssistantTasksRuntime } from "../types";
+import type { AssistantTasksRuntime } from "../types";
 import { TaskFiles } from "../../task-files";
 import type { SubagentRuntime } from "../subagents/runtime";
 import { backgroundJobs, taskRecords } from "../subagents/queries";
@@ -43,10 +43,11 @@ import {
   Receipts,
   type StoredTask,
 } from "./documents";
+import { AssistantDefinitions } from "../assistants";
 import { logError, logInfo, logWarn } from "../../logging";
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
-const publicTask = ({ source: _source, ...task }: StoredTask) => plain(task);
+const publicTask = ({ ownerConversationId: _owner, ...task }: StoredTask) => plain(task);
 async function definitions(tx: Tx) {
   return (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks;
 }
@@ -54,6 +55,13 @@ function find(values: Awaited<ReturnType<typeof definitions>>, id: string) {
   const task = values.find((value) => value.id === taskId(id));
   if (!task) throw new AssistantTaskError("Task not found.", 404);
   return task;
+}
+async function ownerIsAvailable(tx: Tx, owner: ConversationId) {
+  return owner === ROOT_CONVERSATION_ID || (await tx.doc(AssistantDefinitions)).items.some(item => item.conversationId === owner && !item.deleting);
+}
+async function activeExecutions(tx: Tx, values: readonly StoredTask[]) {
+  const owners = new Set(values.map(task => task.ownerConversationId));
+  return (await Promise.all([...owners].map(owner => activeTaskExecutions(tx, owner)))).flat();
 }
 export class DurableAssistantTasks implements AssistantTasksRuntime {
   private timer?: ReturnType<typeof setInterval>;
@@ -65,7 +73,7 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
     private readonly harness: Harness,
     workspace: string,
     private readonly children: SubagentRuntime,
-    private readonly ready: () => Promise<void>,
+    private readonly ready: (owner: ConversationId) => Promise<Agent>,
     private readonly maintenance: StorageMaintenance,
     private readonly background: () => Promise<BackgroundSelection | undefined>,
     private readonly now = Date.now,
@@ -98,8 +106,10 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
   async list() {
     await this.recoverDeletions();
     return this.harness.commit(async (tx) => {
-      const latest = await latestTaskExecutions(tx);
-      return (await definitions(tx))
+      const values = await definitions(tx);
+      const owners = new Set(values.map(task => task.ownerConversationId));
+      const latest = new Map((await Promise.all([...owners].map(owner => latestTaskExecutions(tx, owner)))).flatMap(map => [...map]));
+      return values
         .map((value) => ({
           ...publicTask(value),
           ...(latest.has(value.id) && { latest: latest.get(value.id) }),
@@ -109,36 +119,35 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
   }
   async detail(id: string, before?: string): Promise<AssistantTaskDetail> {
     return this.harness.commit(async (tx) => {
-      const task = publicTask(find(await definitions(tx), id));
-      const { latest, ...page } = await taskExecutionPage(tx, id, before);
-      return { task: { ...task, ...(latest && { latest }) }, ...page };
+      const task = find(await definitions(tx), id);
+      const { latest, ...page } = await taskExecutionPage(tx, task.ownerConversationId, id, before);
+      return { task: { ...publicTask(task), ...(latest && { latest }) }, ...page };
     }, ctx);
   }
   async result(id: string, runId: string) {
     executionId(runId);
     return this.harness.commit(async (tx) => {
-      find(await definitions(tx), id);
-      return taskExecutionResult(tx, id, runId);
+      const task = find(await definitions(tx), id);
+      return taskExecutionResult(tx, task.ownerConversationId, id, runId);
     }, ctx);
   }
 
   async command(
     command: AssistantTaskCommand,
-    source: InputSource = { channel: "app" },
-    signal?: AbortSignal,
+    options: { ownerConversationId?: ConversationId; signal?: AbortSignal } = {},
   ): Promise<AssistantTaskReceipt> {
+    const owner = options.ownerConversationId ?? ROOT_CONVERSATION_ID;
     try {
-      const result = await this.executeCommand(command, source, signal);
+      const result = await this.executeCommand(command, owner, options.signal);
       logInfo("task.command.completed", {
         action: command.action,
         taskId: result.id,
         ...(result.executionId && { executionId: result.executionId }),
         duplicate: result.duplicate,
-        channel: source.channel,
       });
       return result;
     } catch (error) {
-      const fields = { action: command.action, channel: source.channel };
+      const fields = { action: command.action };
       if (error instanceof AssistantTaskError && error.status < 500)
         logWarn("task.command.rejected", { ...fields, status: error.status });
       else logError("task.command.failed", fields);
@@ -148,14 +157,14 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
 
   private async executeCommand(
     command: AssistantTaskCommand,
-    source: InputSource,
+    createOwner: ConversationId,
     signal?: AbortSignal,
   ): Promise<AssistantTaskReceipt> {
     signal?.throwIfAborted();
     if (this.closing)
       throw new AssistantTaskError("Piko is shutting down.", 503);
     const hash = createHash("sha256")
-      .update(JSON.stringify(command))
+      .update(JSON.stringify(createOwner === ROOT_CONVERSATION_ID || command.action !== "create" ? command : [createOwner, command]))
       .digest("hex");
     // Duplicate checks precede model availability checks: accepted work is always queryable.
     const receipt = async (tx: Tx) => {
@@ -184,10 +193,11 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
         409,
       );
     if (prior.hash) {
-      if (command.action === "stop" && prior.executionId)
-        await this.children.stop(this.harness, ROOT_CONVERSATION_ID, [
-          Number(prior.executionId) as ConversationId,
-        ]);
+      if (command.action === "stop" && prior.executionId) {
+        const owner = await this.harness.commit(async tx => (await definitions(tx)).find(task => task.id === prior.id)?.ownerConversationId, ctx);
+        if (owner !== undefined)
+          await this.children.stop(this.harness, owner, [Number(prior.executionId) as ConversationId]);
+      }
       if (command.action === "delete") await this.finishDeletion(command.id);
       return {
         id: prior.id,
@@ -196,14 +206,12 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
       };
     }
     if (command.action === "delete") return this.delete(command, hash, signal);
-    if (command.action === "run") await this.ready();
-    const agent =
-      command.action === "run"
-        ? await (await this.harness.conversation(
-            ROOT_CONVERSATION_ID,
-            ctx,
-          ))!.agent(ctx)
-        : undefined;
+    const runOwner = command.action === "run" ? await this.harness.commit(async tx => {
+      const owner = find(await definitions(tx), command.id).ownerConversationId;
+      if (!await ownerIsAvailable(tx, owner)) throw new AssistantTaskError("The task's conversation is no longer available.", 409);
+      return owner;
+    }, ctx) : undefined;
+    const agent = runOwner === undefined ? undefined : await this.ready(runOwner);
     const draft: AssistantTaskDraft | undefined =
       command.action === "create" || command.action === "update"
         ? taskDraft(command.task)
@@ -211,12 +219,15 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
     const id = command.action === "create" ? randomUUID() : taskId(command.id);
     if (command.action === "create") await this.files.prepare(id);
     let stopChildren: ConversationId[] = [];
+    let stopOwner: ConversationId | undefined;
     const result = await this.harness.commit(async (tx) => {
       signal?.throwIfAborted();
       const saved = await receipt(tx);
       if (saved.hash) {
-        if (command.action === "stop" && saved.executionId)
+        if (command.action === "stop" && saved.executionId) {
           stopChildren = [Number(saved.executionId) as ConversationId];
+          stopOwner = (await definitions(tx)).find(task => task.id === saved.id)?.ownerConversationId;
+        }
         return {
           id: saved.id,
           ...(saved.executionId && { executionId: saved.executionId }),
@@ -227,10 +238,11 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
       const now = this.now();
       let child: ConversationId | undefined;
       if (command.action === "create") {
+        if (!await ownerIsAvailable(tx, createOwner)) throw new AssistantTaskError("The task's conversation is no longer available.", 409);
         values.push({
           ...draft!,
           id,
-          source,
+          ownerConversationId: createOwner,
           status: "active",
           createdAt: now,
           updatedAt: now,
@@ -238,6 +250,7 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
         });
       } else {
         const task = find(values, id);
+        const owner = task.ownerConversationId;
         if (command.action === "update") {
           const timingChanged =
             JSON.stringify(task.schedule) !== JSON.stringify(draft!.schedule);
@@ -247,7 +260,9 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
         } else if (command.action === "status") {
           if (!["active", "archived"].includes(command.status))
             throw new AssistantTaskError("Invalid task status.");
-          const active = (await activeTaskExecutions(tx)).some(
+          if (command.status === "active" && !await ownerIsAvailable(tx, owner))
+            throw new AssistantTaskError("The task's conversation is no longer available.", 409);
+          const active = (await activeTaskExecutions(tx, owner)).some(
             (run) =>
               run.binding.taskId === id && run.execution.status === "running",
           );
@@ -268,7 +283,9 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
               "Restore the task before running it.",
               409,
             );
-          const runs = await activeTaskExecutions(tx);
+          if (owner !== runOwner || !await ownerIsAvailable(tx, owner))
+            throw new AssistantTaskError("The task's conversation is no longer available.", 409);
+          const runs = await activeExecutions(tx, values);
           if (
             runs.some(
               (run) =>
@@ -283,9 +300,10 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
               "Two tasks are already running. Try again after one finishes.",
               409,
             );
-          child = await this.spawn(tx, agent!, task, source, null, now);
+          child = await this.spawn(tx, agent!, task, null, now);
         } else {
-          stopChildren = (await activeTaskExecutions(tx))
+          stopOwner = owner;
+          stopChildren = (await activeTaskExecutions(tx, owner))
             .filter(
               (run) =>
                 run.binding.taskId === id && run.execution.status === "running",
@@ -307,10 +325,10 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
       };
     }, ctx);
     // A stop receipt always targets the original child, so a retry cannot stop a later execution.
-    if (command.action === "stop" && stopChildren.length)
+    if (command.action === "stop" && stopOwner !== undefined && stopChildren.length)
       await this.children.stop(
         this.harness,
-        ROOT_CONVERSATION_ID,
+        stopOwner,
         stopChildren,
       );
     return result;
@@ -349,15 +367,15 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
         return { id, duplicate: true };
       const values = await definitions(tx);
       const task = find(values, id);
-      const jobs = await backgroundJobs(tx, ROOT_CONVERSATION_ID);
-      const rootTasks = await taskRecords(tx, ROOT_CONVERSATION_ID);
+      const jobs = await backgroundJobs(tx, task.ownerConversationId);
+      const ownerTasks = await taskRecords(tx, task.ownerConversationId);
       const executions: number[] = [];
       for (const child of jobs.children) {
         if ((await tx.doc(TaskContext, child)).binding?.taskId !== id) continue;
         const live = await tx.doc(LiveDoc, child);
         const reporters = jobs.reporters.get(child) ?? [];
         const conversation = await tx.conversation(child);
-        const anchor = rootTasks.find(
+        const anchor = ownerTasks.find(
           (record) => record.id === conversation?.owner?.taskId,
         );
         const ownedTasks = await taskRecords(tx, child);
@@ -428,24 +446,20 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
     return operation;
   }
 
-  source(tx: Tx, callId: string) {
-    return this.children.source(tx, callId);
-  }
   private async spawn(
     tx: Tx,
     agent: Agent,
     task: StoredTask,
-    source: InputSource,
     scheduledAt: number | null,
     now: number,
   ) {
-    return spawnTaskAgent(tx, this.children, this.files, agent, await this.background(), ROOT_CONVERSATION_ID, task.prompt, {
+    return spawnTaskAgent(tx, this.children, this.files, agent, await this.background(), task.ownerConversationId, task.prompt, {
       taskId: task.id,
       title: task.title,
       startedAt: now,
       scheduledAt,
       interrupted: false,
-    }, source);
+    });
   }
   /** Public for deterministic tests; the native transaction serializes timer/manual admissions. */
   tick(): Promise<void> {
@@ -457,28 +471,25 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
     return this.tickPending;
   }
   private async dispatch() {
-    const due = (
-      await this.harness.snapshot(TaskDefinitions, ROOT_CONVERSATION_ID, ctx)
-    )?.tasks.some(
-      (task) =>
-        task.status === "active" &&
-        task.nextDueAt !== null &&
-        task.nextDueAt <= this.now(),
-    );
-    if (!due) return;
-    await this.ready();
-    const agent = await (await this.harness.conversation(
-      ROOT_CONVERSATION_ID,
-      ctx,
-    ))!.agent(ctx);
+    const due = (await this.harness.snapshot(TaskDefinitions, ROOT_CONVERSATION_ID, ctx))?.tasks.filter(task =>
+      task.status === "active" && task.nextDueAt !== null && task.nextDueAt <= this.now()) ?? [];
+    if (!due.length) return;
+    const agents = new Map<ConversationId, Agent>();
+    for (const owner of new Set(due.map(task => task.ownerConversationId))) {
+      if (!await this.harness.commit(tx => ownerIsAvailable(tx, owner), ctx)) continue;
+      try { agents.set(owner, await this.ready(owner)); }
+      catch { if (!this.closing) logWarn("task.scheduler.owner_not_ready", { conversationId: String(owner) }); }
+    }
+    if (!agents.size) return;
     const scheduled = await this.harness.commit(async (tx) => {
       const created: { taskId: string; conversationId: string; scheduledAt: number }[] = [];
       const now = this.now();
-      const runs = await activeTaskExecutions(tx);
+      const values = await definitions(tx);
+      const runs = await activeExecutions(tx, values);
       let running = runs.filter(
         (run) => run.execution.status === "running",
       ).length;
-      for (const task of (await definitions(tx))
+      for (const task of values
         .slice()
         .sort(
           (a, b) => (a.nextDueAt ?? Infinity) - (b.nextDueAt ?? Infinity),
@@ -502,11 +513,13 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
           continue;
         }
         if (running >= 2) continue;
+        const agent = agents.get(task.ownerConversationId);
+        if (!agent || !await ownerIsAvailable(tx, task.ownerConversationId)) continue;
         const scheduledAt =
           task.schedule.type === "cron"
             ? Math.max(task.nextDueAt, latestDue(task.schedule, now))
             : task.nextDueAt;
-        const conversationId = await this.spawn(tx, agent, task, task.source, scheduledAt, now);
+        const conversationId = await this.spawn(tx, agent, task, scheduledAt, now);
         created.push({ taskId: task.id, conversationId: String(conversationId), scheduledAt });
         task.nextDueAt =
           task.schedule.type === "once" ? null : nextDue(task.schedule, now);

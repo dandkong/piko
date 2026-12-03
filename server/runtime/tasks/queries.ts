@@ -1,5 +1,4 @@
 import {
-  ROOT_CONVERSATION_ID,
   LiveDoc,
   type ConversationId,
   type Tx,
@@ -68,8 +67,8 @@ async function summary(tx: Tx, jobs: BackgroundJobs, child: ConversationId) {
 }
 
 /** Scheduling and command guards do not read any answer bodies or completed submissions. */
-export async function activeTaskExecutions(tx: Tx) {
-  const jobs = await backgroundJobs(tx);
+export async function activeTaskExecutions(tx: Tx, owner: ConversationId) {
+  const jobs = await backgroundJobs(tx, owner);
   const active = [];
   for (const child of jobs.children) {
     const binding = (await tx.doc(TaskContext, child)).binding;
@@ -86,8 +85,8 @@ export async function activeTaskExecutions(tx: Tx) {
 }
 
 /** Read one latest summary per task, not every historical answer. */
-export async function latestTaskExecutions(tx: Tx) {
-  const jobs = await backgroundJobs(tx);
+export async function latestTaskExecutions(tx: Tx, owner: ConversationId) {
+  const jobs = await backgroundJobs(tx, owner);
   const latest = new Map<string, TaskExecution>();
   for (const child of [...jobs.children].reverse()) {
     const binding = (await tx.doc(TaskContext, child)).binding;
@@ -101,10 +100,11 @@ export async function latestTaskExecutions(tx: Tx) {
 /** Filter bindings before projection and stop after one page + lookahead. */
 export async function taskExecutionPage(
   tx: Tx,
+  owner: ConversationId,
   taskId: string,
   before?: string,
 ) {
-  const jobs = await backgroundJobs(tx);
+  const jobs = await backgroundJobs(tx, owner);
   const executions: TaskExecution[] = [];
   let latest: TaskExecution | undefined;
   let found = before === undefined;
@@ -127,13 +127,14 @@ export async function taskExecutionPage(
   return { latest, executions };
 }
 
-/** Check root ownership and task binding before reading a single requested answer. */
+/** Check conversation ownership and task binding before reading a single requested answer. */
 export async function taskExecutionResult(
   tx: Tx,
+  owner: ConversationId,
   taskId: string,
   runId: string,
 ) {
-  const jobs = await backgroundJobs(tx, ROOT_CONVERSATION_ID);
+  const jobs = await backgroundJobs(tx, owner);
   const child = jobs.children.find((id) => String(id) === runId);
   if (
     child === undefined ||

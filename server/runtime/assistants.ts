@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
+import { archiveTasksForOwner } from "./tasks/documents";
 import { telegramTopicLinks } from "./telegram-topic-doc";
 import { readChatActivity } from "./chat-activity";
 import { assistantScope } from "./background";
@@ -108,6 +109,7 @@ export class Assistants {
       const session = native ? await this.session(conversationId, true) : undefined;
       await this.harness.commit(async tx => {
         (await requireAssistant(tx, id, true)).deleting = true;
+        await archiveTasksForOwner(tx, conversationId, Date.now());
         for (const link of (await telegramTopicLinks(tx)).items)
           if (link.assistantId === id) link.deleting = true;
       }, ctx);

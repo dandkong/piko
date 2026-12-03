@@ -7,7 +7,6 @@ import { BACKGROUND_AGENT_INSTRUCTIONS, backgroundAgent, childScope, type Backgr
 import { initializeAgentResources, type AgentResourcePolicy } from "../agents/resources";
 import type { SubagentRuntime } from "../subagents/runtime";
 import { BackgroundJob, type BackgroundJobPolicy } from "../subagents/documents";
-import type { InputSource } from "../types";
 import { TaskContext, type TaskBinding } from "./context";
 
 function resources(files: TaskFiles, taskId: string): AgentResourcePolicy {
@@ -30,11 +29,11 @@ function prompt(message: string, binding: TaskBinding, child: ConversationId, di
 /** Task business prepares the directory, role, resources and fixed input; the runner only drives execution. */
 export async function spawnTaskAgent(tx: Tx, children: SubagentRuntime, files: TaskFiles,
   agent: Agent, selection: BackgroundSelection | undefined, owner: ConversationId,
-  message: string, binding: TaskBinding, source: InputSource) {
+  message: string, binding: TaskBinding) {
   const model = backgroundAgent(selection, agent);
   const memoryCharacters = await files.memoryCharacters(binding.taskId);
   const child = await children.spawn(tx, {
-    owner, source,
+    owner,
     agent: {
       agent: { ...model, model: model.model ?? null, cwd: files.workspace,
         ...childScope(agent), instructions: BACKGROUND_AGENT_INSTRUCTIONS },

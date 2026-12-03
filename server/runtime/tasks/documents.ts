@@ -1,9 +1,8 @@
-import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
+import { defineDoc, defineDocFamily, ROOT_CONVERSATION_ID, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import type { AssistantTask } from "../../../shared/tasks";
-import type { InputSource } from "../types";
 
 export type StoredTask = Omit<AssistantTask, "latest"> & {
-  source: InputSource;
+  ownerConversationId: ConversationId;
 };
 /** once.at is an ISO 8601 instant. */
 export const TaskDefinitions = defineDoc<{ tasks: StoredTask[] }>({
@@ -15,6 +14,14 @@ export const TaskDefinitions = defineDoc<{ tasks: StoredTask[] }>({
   checkpointWhen: () => false,
   initial: () => ({ tasks: [] }),
 });
+export async function archiveTasksForOwner(tx: Tx, owner: ConversationId, now: number) {
+  for (const task of (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks) {
+    if (task.ownerConversationId !== owner || task.status === "archived") continue;
+    task.status = "archived";
+    task.updatedAt = now;
+    task.nextDueAt = null;
+  }
+}
 export type PendingTaskDeletion = {
   taskId: string;
   executionConversations: number[];

@@ -33,7 +33,7 @@ export type ReporterInput = {
   child: ConversationId;
   message: string;
   epoch: number;
-  source: InputSource;
+  source?: InputSource;
 };
 export type ReporterState =
   | { phase: "deliver" }

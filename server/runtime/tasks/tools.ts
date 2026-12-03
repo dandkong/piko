@@ -92,10 +92,6 @@ export function createTaskTools(service: () => DurableAssistantTasks) {
         ],
       };
     }
-    const source = await api.commit(
-      (tx) => service().source(tx, api.callId),
-      context,
-    );
     const requestId = `piko:task-tool:${api.taskId}`;
     let command: AssistantTaskCommand;
     if (args.action === "create" || args.action === "update") {
@@ -122,8 +118,7 @@ export function createTaskTools(service: () => DurableAssistantTasks) {
       };
     const result = await service().command(
       command,
-      source,
-      context.abortSignal,
+      { signal: context.abortSignal },
     );
     return { output: [{ type: "text", text: JSON.stringify(result) }] };
   };
