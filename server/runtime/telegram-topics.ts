@@ -1,31 +1,48 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import type { Harness } from "@earendil-works/pi-durable";
+import { ROOT_CONVERSATION_ID, type Harness } from "@earendil-works/pi-durable";
 import { AssistantDefinitions, type AssistantRecord } from "./assistants";
-import { sameTopicScope, telegramTopicLinks, type TelegramTopicScope } from "./telegram-topic-doc";
+import { MAIN_TELEGRAM_TOPIC_NAME, sameTopicScope, telegramTopicLinks, type TelegramTopicScope } from "./telegram-topic-doc";
 
 type TopicUpdate = { kind: "created"; threadId: number; name: string } |
   { kind: "renamed"; threadId: number; name: string } |
   { kind: "unavailable" | "deleted"; threadId: number } |
   { kind: "rejected" };
 
+export type TelegramTopicConversation = { conversationId: number; name: string } & (
+  { kind: "main" } | { kind: "assistant"; assistantId: string }
+);
+
+// Provisioning policy, separate from the topic-to-conversation binding itself.
+function topicConversations(assistants: readonly AssistantRecord[]): TelegramTopicConversation[] {
+  return [
+    { conversationId: Number(ROOT_CONVERSATION_ID), name: MAIN_TELEGRAM_TOPIC_NAME, kind: "main" },
+    ...assistants.filter(item => !item.deleting).map(({ id, name, conversationId }) => ({ kind: "assistant" as const, assistantId: id, name, conversationId })),
+  ];
+}
+
 /** Persistent reconciliation state; no Telegram API calls run on the Harness line. */
 export class TelegramTopics {
   constructor(private readonly harness: Harness) {}
 
   snapshot(scope: TelegramTopicScope) {
-    return this.harness.commit(async tx => ({
-      assistants: (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting).map(({ id, name, conversationId }) => ({ id, name, conversationId: String(conversationId) })),
-      links: (await telegramTopicLinks(tx)).items.filter(link => sameTopicScope(link, scope)).map(link => ({ ...link })),
-    }), ctx);
+    return this.harness.commit(async tx => {
+      const links = (await telegramTopicLinks(tx)).items.filter(link => sameTopicScope(link, scope));
+      if (links.some(link => !Number.isSafeInteger(link.conversationId) || link.conversationId < 1))
+        throw new Error("Telegram topic bindings require valid conversation IDs.");
+      return {
+        conversations: topicConversations((await tx.doc(AssistantDefinitions)).items),
+        links: links.map(link => ({ ...link })),
+      };
+    }, ctx);
   }
 
-  watch(listener: (assistantIds: ReadonlySet<string>) => void) {
+  watch(listener: (conversationIds: ReadonlySet<number>) => void) {
     const observation = this.harness.observeCommits({
       advance: publication => {
         for (const change of publication.changes) {
           if (change.type !== "document" || change.record.kind !== AssistantDefinitions.definition.kind) continue;
           const items = change.kind === "change" ? change.value.items as AssistantRecord[] : [];
-          listener(new Set(items.filter(item => !item.deleting).map(item => item.id)));
+          listener(new Set(topicConversations(items).map(item => item.conversationId)));
         }
       },
       end: () => {},
@@ -33,20 +50,20 @@ export class TelegramTopics {
     return () => observation.detach();
   }
 
-  reserve(scope: TelegramTopicScope, assistantId: string) {
+  reserve(scope: TelegramTopicScope, conversationId: number) {
     return this.harness.commit(async tx => {
-      if (!(await tx.doc(AssistantDefinitions)).items.some(item => item.id === assistantId && !item.deleting)) return false;
+      if (!topicConversations((await tx.doc(AssistantDefinitions)).items).some(item => item.conversationId === conversationId)) return false;
       const links = await telegramTopicLinks(tx);
-      if (links.items.some(link => link.assistantId === assistantId && sameTopicScope(link, scope))) return false;
-      links.items.push({ ...scope, assistantId });
+      if (links.items.some(link => link.conversationId === conversationId && sameTopicScope(link, scope))) return false;
+      links.items.push({ ...scope, conversationId });
       return true;
     }, ctx);
   }
 
-  update(scope: TelegramTopicScope, assistantId: string, result: TopicUpdate) {
+  update(scope: TelegramTopicScope, conversationId: number, result: TopicUpdate) {
     return this.harness.commit(async tx => {
       const links = await telegramTopicLinks(tx);
-      const index = links.items.findIndex(link => link.assistantId === assistantId && sameTopicScope(link, scope));
+      const index = links.items.findIndex(link => link.conversationId === conversationId && sameTopicScope(link, scope));
       const link = links.items[index];
       if (!link) return;
       if (result.kind === "created") {

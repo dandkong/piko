@@ -111,7 +111,7 @@ export class Assistants {
         (await requireAssistant(tx, id, true)).deleting = true;
         await archiveTasksForOwner(tx, conversationId, Date.now());
         for (const link of (await telegramTopicLinks(tx)).items)
-          if (link.assistantId === id) link.deleting = true;
+          if (link.conversationId === Number(conversationId)) link.deleting = true;
       }, ctx);
       try {
         const purge = async () => { await this.maintenance.eraseAssistant(this.harness, conversationId); };

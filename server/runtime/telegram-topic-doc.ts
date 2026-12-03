@@ -1,8 +1,10 @@
 import { defineDoc, type Tx } from "@earendil-works/pi-durable";
 
+export const MAIN_TELEGRAM_TOPIC_NAME = "Piko";
+
 export type TelegramTopicScope = { botId: string; chatId: string };
 export type TelegramTopicLink = TelegramTopicScope & {
-  assistantId: string;
+  conversationId: number;
   // A reservation with no thread ID may already have created a remote topic.
   threadId?: number;
   syncedName?: string;

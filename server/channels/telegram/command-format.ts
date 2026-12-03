@@ -2,6 +2,10 @@ import type { ConversationResponse, Message } from "../../../shared/chat";
 import type { CompactionEvent, ModelSelection, RuntimeDescription } from "../../../shared/runtime";
 import type { ModelSettingsSnapshot } from "../../../shared/settings";
 import { DETAIL_TEXT_LIMIT, SUMMARY_TEXT_LIMIT, singleLine } from "../../runtime/text";
+import { MAIN_TELEGRAM_TOPIC_NAME } from "../../runtime/telegram-topic-doc";
+
+export const USE_PIKO_TOPIC = `Please continue in the ${MAIN_TELEGRAM_TOPIC_NAME} topic.`;
+export const UNLINKED_TOPIC = "This topic is not linked to a Piko conversation.";
 
 // One order for both setMyCommands and /help. Frequent controls first, onboarding last.
 export const TELEGRAM_COMMANDS = [

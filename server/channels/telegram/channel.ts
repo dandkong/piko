@@ -13,7 +13,7 @@ import { TelegramSubagentMenus } from "./subagent-menu";
 import { TelegramSkillMenus } from "./skills-menu";
 import { TelegramTaskMenus } from "./task-menu";
 import { TelegramPostMenus } from "./post-menu";
-import { WELCOME, busyMessage, formatHelp, formatRecent, formatStatus } from "./command-format";
+import { UNLINKED_TOPIC, USE_PIKO_TOPIC, WELCOME, busyMessage, formatHelp, formatRecent, formatStatus } from "./command-format";
 import { logWarn } from "../../logging";
 export { TELEGRAM_COMMANDS } from "./command-format";
 
@@ -31,15 +31,15 @@ type Menus = {
   menus: TelegramMenus; subagentMenus: TelegramSubagentMenus; skillMenus: TelegramSkillMenus;
   taskMenus: TelegramTaskMenus; postMenus: TelegramPostMenus;
 };
-/** Address of one command or reply: the main chat, or an assistant topic with its own store. */
+/** Address of one command or reply: the ordinary private chat, or a topic linked to a conversation. */
 type Source = { store: ConversationStore; api: TelegramTransport; topic?: TopicRoute };
 
 export class TelegramChannel {
   private accepting = true;
   private notificationChatId?: string;
-  private readonly outputReady: Promise<void>;
+  private readonly outputReady?: Promise<void>;
   private unsubscribeOutput?: () => void;
-  private readonly output: TelegramConversationOutput;
+  private readonly output?: TelegramConversationOutput;
   private readonly tasks = new Set<Promise<void>>();
   private readonly mainMenus: Menus;
   // Menus are bound to an address so their buttons edit the message where they were opened.
@@ -51,10 +51,12 @@ export class TelegramChannel {
     private readonly onExitRequest?: () => void,
     private readonly topics?: Pick<TelegramTopicSync, "route" | "unlinked">) {
     this.mainMenus = this.createMenus(conversations, api);
-    this.output = new TelegramConversationOutput(api, identity.userId, intervalMs, () => !!this.notificationChatId);
-    this.outputReady = conversations.observeRuntime(event => this.output.accept(event))
-      .then(unsubscribe => { if (this.accepting) this.unsubscribeOutput = unsubscribe; else unsubscribe(); });
-    this.track(this.outputReady);
+    if (!topics) {
+      const output = this.output = new TelegramConversationOutput(api, identity.userId, intervalMs, () => !!this.notificationChatId);
+      this.outputReady = conversations.observeRuntime(event => output.accept(event))
+        .then(unsubscribe => { if (this.accepting) this.unsubscribeOutput = unsubscribe; else unsubscribe(); });
+      this.track(this.outputReady);
+    }
   }
 
   private createMenus(store: ConversationStore, api: TelegramTransport, conversationId?: string): Menus {
@@ -72,7 +74,7 @@ export class TelegramChannel {
     if (!topic) return this.mainMenus;
     let value = this.topicMenus.get(topic.threadId);
     if (!value) {
-      value = this.createMenus(topic.store, topic.api, topic.conversationId);
+      value = this.createMenus(topic.store, topic.api, String(topic.conversationId));
       this.topicMenus.set(topic.threadId, value);
       if (this.topicMenus.size > 32) this.topicMenus.delete(this.topicMenus.keys().next().value!);
     }
@@ -82,8 +84,13 @@ export class TelegramChannel {
   handleCallback(callback: TelegramCallback): void {
     if (!this.accepting || callback.actorId !== this.identity.userId || callback.chatType !== "private" ||
       callback.chatId !== this.identity.userId || callback.business) return;
-    const topic = callback.threadId === undefined ? undefined : this.topics?.route(callback.threadId);
-    if (callback.threadId !== undefined && (!this.topics || !topic)) return;
+    const threadId = callback.threadId;
+    const topic = threadId === undefined ? undefined : this.topics?.route(threadId);
+    if (!topic && (this.topics || threadId !== undefined)) {
+      if (this.topics) this.track(this.api.answerCallback(callback.callbackId,
+        threadId === undefined ? USE_PIKO_TOPIC : UNLINKED_TOPIC, false));
+      return;
+    }
     const { menus, subagentMenus, skillMenus, taskMenus, postMenus } = this.menusFor(topic);
     this.notificationChatId = callback.chatId;
     if (callback.data.startsWith("s:")) {
@@ -102,21 +109,21 @@ export class TelegramChannel {
     }
   }
 
-  // Telegram omits the field outside topics; there is no local notion of a General topic.
-  private isGeneral(id?: number) { return id === undefined; }
-
   async handle(message: TelegramMessage): Promise<void> {
     if (!this.accepting || message.actorId !== this.identity.userId || message.chatId !== this.identity.userId ||
       message.chatType !== "private" || message.business) return;
     const threadId = message.threadId;
     let topic: TopicRoute | undefined;
-    if (!this.isGeneral(threadId)) {
-      if (!this.topics || !Number.isSafeInteger(threadId)) return;
+    if (threadId !== undefined) {
+      if (!this.topics || !Number.isSafeInteger(threadId) || threadId < 1) return;
       topic = this.topics.route(threadId);
       if (!topic) {
         this.track(this.topics.unlinked(threadId));
         return;
       }
+    } else if (this.topics) {
+      this.feedback(message, USE_PIKO_TOPIC);
+      return;
     } else this.notificationChatId = message.chatId;
     const store = topic?.store ?? this.conversations;
     const output = topic?.output ?? this.output;
@@ -134,9 +141,9 @@ export class TelegramChannel {
         let cancelSuppression: (() => void) | undefined;
         try {
           if (!topic) await this.outputReady;
-          cancelSuppression = output.suppressStopNotice();
+          cancelSuppression = output?.suppressStopNotice();
           const stopped = await store.stop(`telegram:${this.identity.botId}:${message.chatId}:${message.messageId}:stop`);
-          if (!stopped) cancelSuppression();
+          if (!stopped) cancelSuppression?.();
           feedback(stopped ? "Stopped." : "Nothing to stop.");
         } catch {
           cancelSuppression?.();
@@ -242,7 +249,7 @@ export class TelegramChannel {
       if (snapshot.compactions?.length) text = "Compaction is already running. Wait for it to finish; /stop cancels foreground work.";
       else {
         if (snapshot.busy) throw new RuntimeBusyError();
-        await store.changeRuntime(() => topic
+        await store.changeRuntime(() => topic?.assistantId
           ? this.runtime.assistants.compact(topic.assistantId)
           : this.runtime.compact());
         return; // All lifecycle feedback comes from the runtime subscription, not this command.
@@ -269,7 +276,7 @@ export class TelegramChannel {
 
   async drain(timeoutMs = 3000): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    try { await Promise.race([Promise.all([...this.tasks, this.output.close(timeoutMs)]), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]); }
+    try { await Promise.race([Promise.all([...this.tasks, this.output?.close(timeoutMs)]), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]); }
     finally { clearTimeout(timer); }
   }
 }
