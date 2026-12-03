@@ -25,7 +25,7 @@ export function readMcpConfig(home: string): McpServer[] {
     const namespace = mcpNamespace(name);
     if (namespaces.has(namespace)) throw new Error(`Duplicate MCP server namespace: ${name}`);
     namespaces.add(namespace);
-    const allowed = new Set(["type", "command", "args", "env", "cwd", "url", "headers", "enabled", "description", "timeout", "exposure", "toolExposure"]);
+    const allowed = new Set(["type", "command", "args", "env", "cwd", "url", "headers", "enabled", "description", "timeout", "protocol", "exposure", "toolExposure"]);
     for (const key of Object.keys(entry.config)) if (!allowed.has(key)) throw new Error(`Invalid MCP configuration at ${name}.${key}: unsupported field`);
     const mode = entry.config.exposure === undefined ? "deferred" : exposure(entry.config.exposure, `${name}.exposure`);
     const overrides: Record<string, Exposure> = {};

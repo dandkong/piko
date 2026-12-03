@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { McpClient, StdioTransport, StreamableHttpTransport, type Tool } from "@earendil-works/pi-mcp";
+import { McpClient, STATELESS_PROTOCOL_VERSION, StdioTransport, StreamableHttpTransport, type Tool } from "@earendil-works/pi-mcp";
 import { logInfo, logWarn } from "../../logging";
 import type { McpServer } from "./config";
 
@@ -44,7 +44,7 @@ export class McpConnections {
   private async open(server: McpServer): Promise<McpClient> {
     if (this.closed) throw new Error("MCP is shutting down");
     const { config } = server.entry;
-    const client = new McpClient({ name: "piko", version: "0.1.0", requestTimeoutMs: (config.timeout ?? 60) * 1000 });
+    const client = new McpClient({ name: "piko", version: "0.1.0", requestTimeoutMs: (config.timeout ?? 60) * 1000, protocol: config.protocol });
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const transport = server.entry.kind === "stdio"
@@ -69,6 +69,17 @@ export class McpConnections {
         void client.listTools().then(tools => { if (!this.closed && this.clients.get(server.name) === client) this.onTools(server, tools); })
           .catch(() => logWarn("mcp.tools.refresh_failed", { server: server.name }));
       });
+      if (client.protocolVersion === STATELESS_PROTOCOL_VERSION && client.serverCapabilities?.tools?.listChanged) {
+        const subscription = new AbortController();
+        const deadline = setTimeout(() => subscription.abort(), Math.min((config.timeout ?? 60) * 1000, 10_000));
+        client.onClose(() => subscription.abort());
+        void client.listen({ toolsListChanged: true }, { signal: subscription.signal }).then(async listener => {
+          clearTimeout(deadline);
+          await listener.closed;
+        }).catch(() => {
+          if (!this.closed && this.clients.get(server.name) === client) logWarn("mcp.tools.subscription_failed", { server: server.name });
+        }).finally(() => clearTimeout(deadline));
+      }
       this.onTools(server, tools);
       logInfo("mcp.connected", { server: server.name, tools: tools.length });
       return client;

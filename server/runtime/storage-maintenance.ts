@@ -175,7 +175,7 @@ export class StorageMaintenance {
       const input = await this.database.get<{ n: number }>("SELECT count(*) AS n FROM submissions WHERE conversation_id=? AND status IN ('queued','placed')", id);
       if (input?.n) throw new StorageDeletionBlocked("The work still has unsettled inputs.");
       // Fail closed even if live metadata and task state disagree.
-      for (const row of await this.database.all<{ record: string }>("SELECT record FROM documents WHERE scope_kind='conversation' AND owner_id=? AND retired_at IS NULL AND kind IN (?,?)", id, JSON.stringify("pi.live"), JSON.stringify("pi.inbox"))) {
+      for (const row of await this.database.all<{ record: string }>("SELECT record FROM documents WHERE scope_kind='conversation' AND owner_id=? AND retired_at IS NULL AND kind IN (?,?)", id, "pi.live", "pi.inbox")) {
         const value = await this.value(JSON.parse(row.record));
         if (value?.run || value?.generation || Array.isArray(value?.tools) && value.tools.length ||
           Array.isArray(value?.compactions) && value.compactions.length || Array.isArray(value?.items) && value.items.length)
@@ -293,7 +293,7 @@ export class StorageMaintenance {
     for (const child of children) {
       const docs = await this.database.all<{ record: string }>(
         "SELECT record FROM documents WHERE scope_kind='conversation' AND owner_id=? AND kind IN (?,?) AND retired_at IS NULL",
-        child.id, JSON.stringify("piko.background-job"), JSON.stringify("piko.task-context"));
+        child.id, "piko.background-job", "piko.task-context");
       let delegation = false;
       for (const row of docs) {
         const record = JSON.parse(row.record) as DocumentRecord;
@@ -345,7 +345,7 @@ export class StorageMaintenance {
   async recover(harness: Harness) {
     await this.serial(() => this.finishPending(harness));
     const pending = await this.database.all<{ id: number }>(
-      "SELECT DISTINCT c.id FROM conversations c JOIN documents d ON d.scope_kind='conversation' AND d.owner_id=c.id WHERE c.id!=1 AND c.owner_conversation_id IS NULL AND c.owner_task_id IS NULL AND d.kind=? AND d.retired_at IS NOT NULL", JSON.stringify("piko.side-chat"));
+      "SELECT DISTINCT c.id FROM conversations c JOIN documents d ON d.scope_kind='conversation' AND d.owner_id=c.id WHERE c.id!=1 AND c.owner_conversation_id IS NULL AND c.owner_task_id IS NULL AND d.kind=? AND d.retired_at IS NOT NULL", "piko.side-chat");
     for (const row of pending) await this.erase(harness, String(row.id));
     await this.compactIfRequired(harness);
   }
