@@ -125,9 +125,10 @@ function MarkdownImage({ source, alt, availableWidth, ui }: { source?: string; a
   />;
 }
 
-export const MarkdownContent = memo(function MarkdownContent({ content, streaming = false }: {
+export const MarkdownContent = memo(function MarkdownContent({ content, streaming = false, quoteSelectable = false }: {
   content: string;
   streaming?: boolean;
+  quoteSelectable?: boolean;
 }) {
   const { colors, stateColors } = useTheme();
   const { t } = useTranslation();
@@ -231,7 +232,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, streamin
     };
   }, [rules, resolvedMarkdownStyles]);
   return (
-    <View style={ui.container} onLayout={({ nativeEvent: { layout } }) => {
+    <View {...(quoteSelectable ? { dataSet: { quoteSelectable: "" } } : {})} style={ui.container} onLayout={({ nativeEvent: { layout } }) => {
       setContainerWidth(current => Math.abs(current - layout.width) < 1 ? current : layout.width);
     }}>
       <View style={ui.content}>

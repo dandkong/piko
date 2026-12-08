@@ -12,6 +12,7 @@ import Animated from "react-native-reanimated";
 import { CHAT_PAGE_SIZE, type Message, type MessageAttachment } from "../../../../../shared/chat";
 import { useRowMenuMode } from "../../adaptation";
 import { formatMessageQuote } from "../../../../../shared/message-quote";
+import { ChatSelectionQuote } from "./ChatSelectionQuote";
 import { MessageBubble } from "./MessageBubble";
 import { useTheme } from "../../theme";
 import { useTranslation } from "../../i18n";
@@ -68,35 +69,35 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
     },
   });
   const fetchOlder = () => void loadOlder(scroll.beforePrepend);
+  const quoteMessage = (text: string) => {
+    const quote = formatMessageQuote(text);
+    if (!quote) return;
+    setDraft(draft => `${quote}\n\n${draft}`);
+    onQuoteFocus();
+  };
   const renderMessage = ({ item, index }: ListRenderItemInfo<Message>) => {
     const hasContent = !!item.content.trim();
     if (!hasContent && !item.attachments?.length) return item === lastMessage && hasEmptyAssistant ? waitingBubble : null;
     const previous = messages[index - 1];
     const divider = shouldShowTimestamp(previous?.createdAt, item.createdAt)
       ? <Text accessibilityLabel={t("chat.messageTime")} style={styles.timeDivider}>{formatTimestamp(item.createdAt, Date.now(), language)}</Text> : null;
+    const canQuote = showActions && hasContent && !item.id.startsWith("live-");
     const body = (
       <View style={{ gap: 7 }}>
         {item.delegatedBy === "piko" && <Text style={{ color: colors.muted, fontSize: 12 }}>{t("assistant.delegated")}</Text>}
         <AttachmentList attachments={item.attachments} onPreview={onAttachmentPreview} onDownloadError={onDownloadError} />
-        {hasContent && <MarkdownContent content={item.content} streaming={item.role === "assistant" && item.id.startsWith("live-")} />}
+        {hasContent && <MarkdownContent content={item.content} quoteSelectable={canQuote} streaming={item.role === "assistant" && item.id.startsWith("live-")} />}
       </View>
     );
-    const canQuote = showActions && hasContent && !item.id.startsWith("live-");
-    const quoteMessage = () => {
-      const quote = formatMessageQuote(item.content);
-      if (!quote) return;
-      setDraft(draft => `${quote}\n\n${draft}`);
-      onQuoteFocus();
-    };
     return <>
       {divider}
-      <MessageBubble id={item.id} own={item.role === "user"} onQuote={canQuote ? quoteMessage : undefined}>{body}</MessageBubble>
+      <MessageBubble id={item.id} own={item.role === "user"} onQuote={canQuote ? () => quoteMessage(item.content) : undefined}>{body}</MessageBubble>
     </>;
   };
 
   return (
     <View style={styles.main}>
-      <View testID="chat-conversation-viewport" style={styles.conversationViewport}>
+      <ChatSelectionQuote enabled={showActions} onQuote={quoteMessage} testID="chat-conversation-viewport" style={styles.conversationViewport}>
         <FlatList
           testID="chat-list"
           ref={scroll.listRef}
@@ -157,7 +158,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
             </IconButton>
           </View>
         )}
-      </View>
+      </ChatSelectionQuote>
     </View>
   );
 }
