@@ -156,7 +156,7 @@ function isAppearancePreference(value: string | null): value is AppearancePrefer
   return value === "system" || value === "dark" || value === "light";
 }
 
-function colorWithOpacity(color: string, opacity: number) {
+export function colorWithOpacity(color: string, opacity: number) {
   const match = color.match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i);
   if (!match) return color;
   const [, red, green, blue] = match;

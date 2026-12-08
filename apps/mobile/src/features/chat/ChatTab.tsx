@@ -10,6 +10,9 @@ import {
 import { ArrowDown } from "lucide-react-native";
 import Animated from "react-native-reanimated";
 import { CHAT_PAGE_SIZE, type Message, type MessageAttachment } from "../../../../../shared/chat";
+import { useRowMenuMode } from "../../adaptation";
+import { formatMessageQuote } from "../../../../../shared/message-quote";
+import { MessageBubble } from "./MessageBubble";
 import { useTheme } from "../../theme";
 import { useTranslation } from "../../i18n";
 import { IconButton } from "../../components/IconButton";
@@ -28,16 +31,18 @@ export const MESSAGE_GAP = 13;
 const MessageSeparator = () => <View style={{ height: MESSAGE_GAP }} />;
 
 /** Only the visible conversation mounts a list; each visit starts at the latest message. */
-export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDownloadError }: {
+export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDownloadError, onQuoteFocus }: {
   headerHeight: number;
   footerHeight: number;
   onAttachmentPreview: (item: MessageAttachment) => void;
   onDownloadError: () => void;
+  onQuoteFocus: () => void;
 }) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useChatStyles();
-  const { messages, messageKey, loading, submitting, latestLocalSendId, awaitingReply, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
+  const showActions = useRowMenuMode() === "on-interaction";
+  const { messages, messageKey, setDraft, loading, submitting, latestLocalSendId, awaitingReply, error, errorTone, retryLabel, retryBusy, retry, dismissError, hasOlder, loadingOlder, olderError, loadOlder } = useChatStore();
   const waitingStyle = useReplyWaitingEntrance(latestLocalSendId);
   // On Web, the first bottom measurement must include the entire already-loaded
   // history. Freezing this count avoids growing the initial window on prepend.
@@ -76,12 +81,17 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
         {hasContent && <MarkdownContent content={item.content} streaming={item.role === "assistant" && item.id.startsWith("live-")} />}
       </View>
     );
-    return (
-      <>
-        {divider}
-        <View testID={`chat-message-${item.id}`} style={[styles.bubble, item.role === "user" ? styles.userBubble : styles.assistantBubble]}>{body}</View>
-      </>
-    );
+    const canQuote = showActions && hasContent && !item.id.startsWith("live-");
+    const quoteMessage = () => {
+      const quote = formatMessageQuote(item.content);
+      if (!quote) return;
+      setDraft(draft => `${quote}\n\n${draft}`);
+      onQuoteFocus();
+    };
+    return <>
+      {divider}
+      <MessageBubble id={item.id} own={item.role === "user"} onQuote={canQuote ? quoteMessage : undefined}>{body}</MessageBubble>
+    </>;
   };
 
   return (
@@ -96,7 +106,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
           updateCellsBatchingPeriod={0}
           style={styles.conversation}
           data={messages}
-          extraData={showWaiting ? `${language}:waiting` : language}
+          extraData={`${language}:${showWaiting}:${showActions}`}
           keyExtractor={messageKey}
           renderItem={renderMessage}
           ItemSeparatorComponent={MessageSeparator}

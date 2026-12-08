@@ -1,6 +1,5 @@
 import type { RichBlock, RichBlockCaption, RichText, TextQuote } from "grammy/types";
-import { truncateUtf16Text } from "../../runtime/text";
-import { TELEGRAM_LONG_TEXT_LIMIT_UTF16 } from "./menu-policy";
+import { formatMessageQuote } from "../../../shared/message-quote";
 
 function richTextToPlainText(value: RichText): string {
   if (typeof value === "string") return value;
@@ -67,10 +66,7 @@ export function telegramReplyText(quote?: TextQuote, reply?: ReplySource): strin
 /** Add a bounded Telegram reply as Markdown context without storing a second message body. */
 export function withTelegramQuote(messageText: string, replyText?: string): string {
   const text = messageText.trim();
-  const quote = replyText?.replace(/\r\n?/g, "\n").trim();
-  if (!quote) return text;
-
-  const excerpt = truncateUtf16Text(quote, TELEGRAM_LONG_TEXT_LIMIT_UTF16, "…");
-  const blockquote = excerpt.split("\n").map(line => `> ${line}`).join("\n");
+  const blockquote = formatMessageQuote(replyText);
+  if (!blockquote) return text;
   return `${blockquote}${text ? `\n\n${text}` : ""}`;
 }

@@ -55,18 +55,6 @@ export function ChatComposer({
   const [inputHeight, setInputHeight] = useState(44);
   const [inputWidth, setInputWidth] = useState(0);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  useLayoutEffect(() => {
-    if (!focusRequested) return;
-    const input = inputRef.current;
-    input?.focus();
-    if (Platform.OS === "web" && input) {
-      // A remounted composer restores the draft, but the browser starts its caret at zero.
-      const textarea = input as unknown as HTMLTextAreaElement;
-      const end = textarea.value.length;
-      textarea.setSelectionRange(end, end);
-    }
-    onFocusRequestHandled();
-  }, [focusRequested, onFocusRequestHandled]);
   const canSend =
     !loading && !submitting && !attaching && (!!draft.trim() || attachments.length > 0);
   const showStop = busy && !draft.trim() && !attachments.length;
@@ -104,11 +92,32 @@ export function ChatComposer({
     const input = inputRef.current as unknown as HTMLTextAreaElement;
     // scrollHeight includes the current box height. Collapse it before measuring
     // so deleting text can shrink the composer as well as typing can grow it.
+    const scrollTop = input.scrollTop;
     input.style.height = "0px";
     const height = Math.max(44, Math.min(140, input.scrollHeight));
     input.style.height = `${height}px`;
+    input.scrollTop = scrollTop;
     setInputHeight(height);
   }, [draft, inputWidth]);
+  // Move the caret and reveal it after the Web textarea has resized for the draft.
+  useLayoutEffect(() => {
+    if (!focusRequested) return;
+    const input = inputRef.current;
+    input?.focus();
+    if (Platform.OS === "web" && input) {
+      // A remounted composer restores the draft, but the browser starts its caret at zero.
+      const textarea = input as unknown as HTMLTextAreaElement;
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+      // React may still apply the measured height in a second render.
+      requestAnimationFrame(() => {
+        if (document.activeElement === textarea && textarea.selectionStart === textarea.value.length && textarea.selectionEnd === textarea.value.length) {
+          textarea.scrollTop = textarea.scrollHeight;
+        }
+      });
+    }
+    onFocusRequestHandled();
+  }, [focusRequested, onFocusRequestHandled]);
   useEffect(() => {
     if (Platform.OS !== "web" && !draft) setInputHeight(44);
   }, [draft]);

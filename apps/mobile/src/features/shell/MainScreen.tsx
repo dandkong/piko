@@ -109,6 +109,7 @@ export function MainScreen() {
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const onAttachmentDownloadError = useCallback(() => showToast(t("artifacts.downloadFailed")), [showToast, t]);
+  const onQuoteFocus = useCallback(() => setFocusRequest({ id: activeId }), [activeId]);
   const requestSwitchFocus = (id: string | undefined, event?: GestureResponderEvent) => {
     const switching = tab !== "Chat" || selectedId !== id;
     setFocusRequest(switching && shouldFocusComposerAfterSwitch(event) ? { id } : undefined);
@@ -305,6 +306,7 @@ export function MainScreen() {
           onSideChatRunEnd={onSideChatRunEnd}
           onAttachmentPreview={setAttachmentPreview}
           onDownloadError={onAttachmentDownloadError}
+          onQuoteFocus={onQuoteFocus}
           headerHeight={headerHeight}
           footerHeight={footerHeight}
         />

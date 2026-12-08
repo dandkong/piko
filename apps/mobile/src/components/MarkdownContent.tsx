@@ -8,7 +8,7 @@ import Markdown, {
   type MarkdownStyles,
   type RenderRules,
 } from "react-native-markdown-renderer";
-import { radii, useTheme, type ThemeColors, type ThemeStateColors } from "../theme";
+import { colorWithOpacity, radii, useTheme, type ThemeColors, type ThemeStateColors } from "../theme";
 import { useTranslation } from "../i18n";
 import { authHeaders } from "../api/client";
 import { contentMarkdown, isContentLink, isMarkdownImageUrl, prepareMarkdown } from "./markdown";
@@ -58,9 +58,9 @@ const markdownStyles: MarkdownStyles = {
   listItem: { minWidth: 0 },
   listUnorderedItemIcon: { ...body, marginLeft: 2, marginRight: 8 },
   listOrderedItemIcon: { ...body, marginLeft: 2, marginRight: 8 },
-  blockquote: { borderLeftWidth: 3, borderLeftColor: colors.lineStrong, paddingHorizontal: 12, marginBottom: 8 },
+  blockquote: { borderLeftWidth: 3, borderLeftColor: colorWithOpacity(colors.text, 0.4), paddingHorizontal: 12, marginBottom: 8 },
   codeInline: { color: colors.text, backgroundColor: colors.codeSurface, fontFamily: monospace, fontSize: 14, lineHeight: 24 },
-  hr: { backgroundColor: colors.lineStrong, height: 1, marginVertical: 12 },
+  hr: { backgroundColor: colorWithOpacity(colors.text, 0.24), height: 1, marginVertical: 12 },
 };
 
 const resolvedMarkdownStyles: MarkdownStyles = {

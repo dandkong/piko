@@ -1,6 +1,8 @@
 import { StyleSheet } from "react-native";
 import { radii, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
 
+export const messageBubbleWidth = { user: "85%", assistant: "95%" } as const;
+
 function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
   return StyleSheet.create({
   main: {
@@ -51,13 +53,13 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
   },
   userBubble: {
     alignSelf: "flex-end",
-    maxWidth: "85%",
+    maxWidth: messageBubbleWidth.user,
     backgroundColor: colors.blue,
     borderBottomRightRadius: radii.control,
   },
   assistantBubble: {
     alignSelf: "flex-start",
-    maxWidth: "95%",
+    maxWidth: messageBubbleWidth.assistant,
     backgroundColor: colors.agentCard,
     borderBottomLeftRadius: radii.control,
   },
