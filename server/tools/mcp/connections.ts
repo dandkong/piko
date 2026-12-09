@@ -1,13 +1,49 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { McpClient, STATELESS_PROTOCOL_VERSION, StdioTransport, StreamableHttpTransport, type Tool } from "@earendil-works/pi-mcp";
-import { logInfo, logWarn } from "../../logging";
+import {
+  McpAuthRequiredError, McpClient, McpConnectionClosedError, McpError, McpHttpError,
+  McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError,
+  STATELESS_PROTOCOL_VERSION, StdioTransport, StreamableHttpTransport, type Tool,
+} from "@earendil-works/pi-mcp";
+import { logInfo, logWarn, type LogFields } from "../../logging";
 import type { McpServer } from "./config";
+
+class McpEnvironmentError extends Error {}
+
+const systemErrorCodes = new Set([
+  "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "EHOSTUNREACH",
+  "ENETUNREACH", "ENOENT", "EACCES", "ERR_TLS_CERT_ALTNAME_INVALID", "CERT_HAS_EXPIRED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+
+// Remote response bodies, URLs, subprocess stderr and error messages can contain secrets.
+function failureFields(error: unknown): LogFields {
+  if (error instanceof McpEnvironmentError) return { reason: "missing_environment_variable" };
+  if (error instanceof McpTimeoutError) return { reason: "timeout", timeoutMs: error.timeoutMs };
+  if (error instanceof McpConnectionClosedError) return { reason: "connection_closed" };
+  if (error instanceof McpInitializeRejectedError) {
+    const discovery = failureFields(error.discoverError);
+    return { ...discovery, reason: "initialize_rejected", discoveryReason: discovery.reason };
+  }
+  if (error instanceof McpHttpError) {
+    const reason = error instanceof McpSessionExpiredError ? "session_expired"
+      : error instanceof McpAuthRequiredError || error.status === 401 || error.status === 403 ? "authentication_rejected"
+      : "http_error";
+    return { reason, httpStatus: error.status };
+  }
+  if (error instanceof McpError) return { reason: "rpc_error", rpcCode: error.code };
+  // Bun and Node can report socket and spawn errors directly or as a fetch error's cause.
+  for (let cause = error, depth = 0; cause instanceof Error && depth < 3; cause = cause.cause, depth++) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code && systemErrorCodes.has(code)) return { reason: "system_error", systemCode: code };
+  }
+  return { reason: "unknown_error" };
+}
 
 function expand(value: string, env: Record<string, string | undefined>, field: string): string {
   if (value.startsWith("!")) throw new Error(`MCP ${field}: command substitution is not supported`);
   return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, key: string) => {
-    if (env[key] === undefined) throw new Error(`MCP ${field}: environment variable ${key} is missing`);
+    if (env[key] === undefined) throw new McpEnvironmentError(`MCP ${field}: environment variable ${key} is missing`);
     return env[key]!;
   });
 }
@@ -46,6 +82,12 @@ export class McpConnections {
     const { config } = server.entry;
     const client = new McpClient({ name: "piko", version: "0.1.0", requestTimeoutMs: (config.timeout ?? 60) * 1000, protocol: config.protocol });
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const started = performance.now();
+    const connectTimeoutMs = Math.min((config.timeout ?? 60) * 1000, 10_000);
+    const fields = { server: server.name, transport: server.entry.kind, requestedProtocol: config.protocol ?? "auto" };
+    const connection = () => ({ ...fields, protocol: client.protocolVersion });
+    const timing = () => ({ ...connection(), elapsedMs: Math.round(performance.now() - started) });
+    let stage = "transport_setup";
     try {
       const transport = server.entry.kind === "stdio"
         ? new StdioTransport({ command: homePath(server.entry.config.command), args: server.entry.config.args?.map(homePath),
@@ -54,20 +96,29 @@ export class McpConnections {
               ...Object.fromEntries(Object.entries(server.entry.config.env ?? {}).map(([key, value]) => [key, expand(value, this.env, `${server.name}.env.${key}`)])) }, stderr: "pipe" })
         : new StreamableHttpTransport({ url: server.entry.config.url,
             headers: Object.fromEntries(Object.entries(server.entry.config.headers ?? {}).map(([key, value]) => [key, expand(value, this.env, `${server.name}.headers.${key}`)])) });
+      stage = "handshake";
       await Promise.race([client.connect(transport), new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error("MCP connection timed out")), Math.min((config.timeout ?? 60) * 1000, 10_000));
+        timeout = setTimeout(() => reject(new McpTimeoutError(connectTimeoutMs)), connectTimeoutMs);
       })]);
       if (timeout) clearTimeout(timeout);
       if (this.closed) throw new Error("MCP is shutting down");
+      stage = "list_tools";
       const tools = await client.listTools();
       if (this.closed) throw new Error("MCP is shutting down");
       this.clients.set(server.name, client);
       if (client.instructions) this.instructions.set(server.name, client.instructions);
       else this.instructions.delete(server.name);
-      client.onClose(() => { if (this.clients.get(server.name) === client) this.clients.delete(server.name); });
+      client.onClose(() => {
+        if (this.clients.get(server.name) !== client) return;
+        this.clients.delete(server.name);
+        if (!this.closed) logWarn("mcp.connection.closed", connection());
+      });
       client.onNotification("notifications/tools/list_changed", () => {
         void client.listTools().then(tools => { if (!this.closed && this.clients.get(server.name) === client) this.onTools(server, tools); })
-          .catch(() => logWarn("mcp.tools.refresh_failed", { server: server.name }));
+          .catch(error => {
+            if (!this.closed && this.clients.get(server.name) === client)
+              logWarn("mcp.tools.refresh_failed", { ...connection(), ...failureFields(error) });
+          });
       });
       if (client.protocolVersion === STATELESS_PROTOCOL_VERSION && client.serverCapabilities?.tools?.listChanged) {
         const subscription = new AbortController();
@@ -76,17 +127,22 @@ export class McpConnections {
         void client.listen({ toolsListChanged: true }, { signal: subscription.signal }).then(async listener => {
           clearTimeout(deadline);
           await listener.closed;
-        }).catch(() => {
-          if (!this.closed && this.clients.get(server.name) === client) logWarn("mcp.tools.subscription_failed", { server: server.name });
+          if (!this.closed && this.clients.get(server.name) === client)
+            logWarn("mcp.tools.subscription_closed", connection());
+        }).catch(error => {
+          if (!this.closed && this.clients.get(server.name) === client)
+            logWarn("mcp.tools.subscription_failed", { ...connection(),
+              ...(subscription.signal.aborted ? { reason: "timeout" } : failureFields(error)) });
         }).finally(() => clearTimeout(deadline));
       }
+      stage = "publish_tools";
       this.onTools(server, tools);
-      logInfo("mcp.connected", { server: server.name, tools: tools.length });
+      logInfo("mcp.connected", { ...timing(), tools: tools.length });
       return client;
     } catch (error) {
       if (timeout) clearTimeout(timeout);
+      if (!this.closed) logWarn("mcp.connection.failed", { ...timing(), stage, ...failureFields(error) });
       await client.close().catch(() => undefined);
-      logWarn("mcp.connection.failed", { server: server.name, reason: error instanceof Error && error.message.includes("environment variable") ? "missing environment variable" : "connection unavailable or authentication required" });
       throw error;
     }
   }
