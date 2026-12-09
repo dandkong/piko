@@ -21,5 +21,5 @@ export const assistantId = (key?: string) => key?.startsWith("assistant:") ? key
 
 export type AssistantSummary = { id: string; name: string; description: string; emoji?: string };
 export type AssistantDraft = { name: string; description: string; instructions: string; emoji?: string };
-export type AssistantDetail = AssistantSummary & { instructions: string };
+export type AssistantDetail = AssistantSummary & { instructions: string; telegramBotBound?: boolean; telegramBotUsername?: string };
 export type AssistantListItem = AssistantSummary & { busy: boolean };

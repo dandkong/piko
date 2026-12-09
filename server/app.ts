@@ -14,6 +14,7 @@ import { PostError } from "./domain/posts";
 import { chatRequest } from "./chat/http";
 import { appEventsStream } from "./app-events/stream";
 import { sideChatRequest } from "./side-chats/http";
+import type { AssistantTelegramBots } from "./channels/telegram/assistant-bots";
 import { assistantRequest } from "./assistants/http";
 import { AssistantError } from "./runtime/assistants";
 import { attachmentRequest } from "./attachments/http";
@@ -34,6 +35,7 @@ export function createApp({
   artifacts,
   web,
   auth,
+  assistantBots,
 }: {
   config: ServerConfig;
   runtime: AppRuntime;
@@ -43,6 +45,7 @@ export function createApp({
   artifacts: ArtifactStore;
   web?: WebHandler;
   auth: ReturnType<typeof createAuth>;
+  assistantBots?: AssistantTelegramBots;
 }) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -85,7 +88,7 @@ export function createApp({
         (await postRequest(request, runtime, config.maxRequestBytes)) ??
         (await settingsRequest(request, runtime)) ??
         (await sideChatRequest(request, runtime, id => chats.forget(id))) ??
-        (await assistantRequest(request, runtime, config.maxRequestBytes, id => chats.forgetAssistant(id))) ??
+        (await assistantRequest(request, runtime, config.maxRequestBytes, id => chats.forgetAssistant(id), assistantBots)) ??
         (await attachmentRequest(request, attachments)) ??
         (await sentAttachmentRequest(request, attachments)) ??
         (await artifactRequest(request, artifacts)) ??

@@ -7,6 +7,7 @@ import { createPiRuntime } from "./runtime/pi";
 import { initializeWorkspace } from "./workspace";
 import { acquireBackendLock } from "./domain/backend-lock";
 import { clearRuntimeTemp } from "./runtime/startup-files";
+import { AssistantTelegramBots } from "./channels/telegram/assistant-bots";
 import { TelegramBot } from "./channels/telegram/bot";
 import { join, resolve } from "node:path";
 import { createWebHandler } from "./web";
@@ -77,13 +78,14 @@ try {
   logError("runtime.start_failed");
   throw error;
 }
+const assistantBots = new AssistantTelegramBots(piko.channels.telegram, chats, runtime, attachments);
 const server = Bun.serve({
   development: false,
   hostname: config.hostname,
   port: config.port,
   // Leave room for large durable task deletions to compact SQLite before replying.
   idleTimeout: 120,
-  fetch: createApp({ config, runtime, conversations, chats, attachments, artifacts, web, auth }),
+  fetch: createApp({ config, runtime, conversations, chats, attachments, artifacts, web, auth, assistantBots }),
 });
 
 let telegram: TelegramBot | undefined;
@@ -108,6 +110,7 @@ async function shutdown(
   // Keep cleanup ordered, but attempt every resource even when an earlier one fails.
   const resources: [string, () => Promise<void> | void | undefined][] = [
     ["telegram_input", () => telegram?.stopInput()],
+    ["assistant_telegram", () => assistantBots.close()],
     ["conversation_stores", () => chats.close()],
     ["telegram", () => telegram?.close()],
     ["runtime", () => runtime.dispose()],
@@ -154,3 +157,4 @@ if (piko.channels.telegram.enabled) {
 }
 // Startup is independent of HTTP readiness and is observed even if shutdown races it.
 void telegram?.start();
+void assistantBots.start().catch(() => logWarn("telegram.assistant.start_failed"));

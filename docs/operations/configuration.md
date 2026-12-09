@@ -17,6 +17,8 @@ PIKO_HOME/config/
 
 初始化只创建缺失配置和工作区模板，不覆盖用户内容；`auth.json` 由使用方提供。模型凭据只从 `auth.json` 或 `models.json` 读取，不回退环境变量。私有 `.env` 与进程环境合并时，进程环境优先；不影响 JSON 行为配置。
 
+助手 Bot 通过[助手设置](../features/telegram-channel.md#配置与生命周期)绑定，Token 保存在 Durable 的助手设置，不放进工作区，也不会通过 API 返回。会话数据库备份含有这些 Token，请作为私有数据保管。
+
 ## JSON：行为和非敏感设置
 
 `piko.json` 使用严格 schema，错误字段或类型拒绝启动；未指定主模型时不自动选择目录首项：

@@ -19,7 +19,7 @@ export type SessionEvent =
   | CompactionEvent;
 /** A native compaction task was admitted; its lifecycle observer owns the terminal notification. */
 export class CompactionExecutionError extends Error {}
-export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string; threadId?: number };
+export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string };
 export class RuntimeBusyError extends Error { constructor() { super("Stop the current reply before changing runtime configuration."); } }
 export class StorageDeletionBlocked extends Error { readonly status = 409; }
 export class ModelConfigurationError extends Error {
@@ -96,10 +96,12 @@ export interface AssistantsRuntime {
     list(): Promise<AssistantListItem[]>;
     detail(id: string): Promise<AssistantDetail>;
     create(requestId: string, draft: AssistantDraft): Promise<AssistantDetail>;
-    update(id: string, draft: AssistantDraft): Promise<AssistantDetail>;
+    update(id: string, draft: AssistantDraft, telegramBotToken?: string): Promise<AssistantDetail>;
+    telegramBindings(): Promise<{ id: string; token: string }[]>;
     remove(id: string): Promise<void>;
     session(id: string): Promise<ChatSession>;
     compact(id: string): Promise<CompactionResult>;
+    subagents(id: string): Promise<AssistantSubagentsRuntime>;
     describe(id: string): Promise<RuntimeDescription>;
     modelSettings(id: string): Promise<import("../../shared/settings").AssistantModelSettings>;
     saveModelSettings(id: string, patch: unknown): Promise<import("../../shared/settings").AssistantModelSettings>;
@@ -108,7 +110,6 @@ export interface AssistantsRuntime {
 /** The application composition root owns one runtime and its lifecycle. */
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
-  telegramTopics(): Promise<import("./telegram-topics").TelegramTopicState>;
   appEvents(): Promise<import("../app-events/hub").AppEventSource>;
   dispose(): Promise<void>;
 }

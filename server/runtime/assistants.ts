@@ -4,7 +4,6 @@ import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type Conve
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
 import { archiveTasksForOwner } from "./tasks/documents";
-import { telegramTopicLinks } from "./telegram-topic-doc";
 import { readChatActivity } from "./chat-activity";
 import { latestChatReply } from "./chat-reply";
 import { assistantScope } from "./background";
@@ -15,12 +14,14 @@ import type { StorageMaintenance } from "./storage-maintenance";
 export type AssistantRecord = AssistantSummary & {
   conversationId: number;
   deleting?: boolean;
+  telegramBotToken?: string;
   model?: NonNullable<import("../../shared/settings").AssistantModelPreferences["model"]>;
   thinking?: import("../../shared/runtime").ThinkingLevel;
 };
 export const AssistantDefinitions = defineDoc<{ items: AssistantRecord[] }>({
   kind: "piko.assistants", version: 1, scope: "session",
-  checkpointWhen: () => false, initial: () => ({ items: [] }),
+  // The directory is current settings; replacing a Token must not keep older revisions.
+  checkpointWhen: () => true, initial: () => ({ items: [] }),
 });
 export const AssistantCreates = defineDocFamily<{ hash: string; id: string }, null>({
   kind: "piko.assistant-creates", version: 1, scope: "session", family: true,
@@ -79,7 +80,7 @@ export class Assistants {
     return this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id, true);
       const agent = await tx.doc(AgentDoc, item.conversationId as ConversationId);
-      return { ...assistantSummary(item), instructions: agent.instructions ?? "" };
+      return { ...assistantSummary(item), instructions: agent.instructions ?? "", telegramBotBound: !!item.telegramBotToken };
     }, ctx);
   }
   async create(requestId: string, input: unknown): Promise<AssistantDetail> {
@@ -92,7 +93,7 @@ export class Assistants {
         if (receipt.hash !== hash) throw new AssistantError("Request ID already used with different content.", 409);
         const item = await requireAssistant(tx, receipt.id);
         const agent = await tx.doc(AgentDoc, item.conversationId as ConversationId);
-        return { ...assistantSummary(item), instructions: agent.instructions ?? "" };
+        return { ...assistantSummary(item), instructions: agent.instructions ?? "", telegramBotBound: !!item.telegramBotToken };
       }
       const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
       await configure(tx, conversation.id, { cwd: this.workspace, model: root.model, thinkingLevel: root.thinkingLevel, ...assistantScope(root), instructions: draft.instructions });
@@ -104,11 +105,15 @@ export class Assistants {
       return { ...assistantSummary(item), instructions: draft.instructions };
     }, ctx);
   }
-  async update(id: string, input: unknown): Promise<AssistantDetail> {
-    const draft = validateAssistantDraft(input);
-    return this.patch(id, { ...draft, emoji: draft.emoji ?? null });
+  telegramBindings(): Promise<{ id: string; token: string }[]> {
+    return this.harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.flatMap(item =>
+      !item.deleting && item.telegramBotToken ? [{ id: item.id, token: item.telegramBotToken }] : []), ctx);
   }
-  patch(id: string, patch: AssistantPatch): Promise<AssistantDetail> {
+  async update(id: string, input: unknown, telegramBotToken?: string): Promise<AssistantDetail> {
+    const draft = validateAssistantDraft(input);
+    return this.patch(id, { ...draft, emoji: draft.emoji ?? null }, telegramBotToken);
+  }
+  patch(id: string, patch: AssistantPatch, telegramBotToken?: string): Promise<AssistantDetail> {
     if (!Object.keys(patch).length) throw new AssistantError("Provide at least one setting to update.", 422);
     return this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id);
@@ -119,7 +124,10 @@ export class Assistants {
       item.name = draft.name; item.description = draft.description;
       if (draft.emoji === undefined) delete item.emoji; else item.emoji = draft.emoji;
       if (previous !== draft.instructions) await configure(tx, conversationId, { instructions: draft.instructions });
-      return { ...assistantSummary(item), instructions: draft.instructions };
+      if (telegramBotToken !== undefined) {
+        if (telegramBotToken) item.telegramBotToken = telegramBotToken; else delete item.telegramBotToken;
+      }
+      return { ...assistantSummary(item), instructions: draft.instructions, telegramBotBound: !!item.telegramBotToken };
     }, ctx);
   }
   remove(id: string): Promise<void> {
@@ -130,10 +138,10 @@ export class Assistants {
       // Open before closing admission; a prior deletion attempt may have disposed the cached session.
       const session = native ? await this.session(conversationId, true) : undefined;
       await this.harness.commit(async tx => {
-        (await requireAssistant(tx, id, true)).deleting = true;
+        const item = await requireAssistant(tx, id, true);
+        item.deleting = true;
+        delete item.telegramBotToken;
         await archiveTasksForOwner(tx, conversationId, Date.now());
-        for (const link of (await telegramTopicLinks(tx)).items)
-          if (link.conversationId === Number(conversationId)) link.deleting = true;
       }, ctx);
       try {
         const purge = async () => { await this.maintenance.eraseAssistant(this.harness, conversationId); };

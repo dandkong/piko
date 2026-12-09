@@ -39,7 +39,6 @@ import { createWikiCurationExtension, WikiCurationDoc } from "./wiki-curation";
 import { createSessionSearchTools } from "./session-search-tools";
 import { SideChatError, requireSideChat } from "./side-chats";
 import { SideChats } from "./side-chat-service";
-import { TelegramTopics } from "./telegram-topics";
 import { Assistants, AssistantDefinitions, AssistantError, requireAssistant } from "./assistants";
 import { AppEventHub } from "../app-events/hub";
 import { ConversationNotices } from "./conversation-notices";
@@ -69,7 +68,6 @@ class PikoRuntime {
   private database!: Awaited<ReturnType<typeof openRuntime>>["database"];
   sideChats!: SideChats;
   assistants!: Assistants;
-  telegramTopics!: TelegramTopics;
   readonly events = new AppEventHub();
   private notices!: ConversationNotices;
   private harness!: Harness;
@@ -192,7 +190,6 @@ class PikoRuntime {
       },
       () => this.main.native.agent(ctx),
     );
-    this.telegramTopics = new TelegramTopics(harness);
     this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), opened.maintenance, this.database,
       (id, allowDeleting) => this.session(id, allowDeleting),
       async id => {
@@ -309,6 +306,10 @@ class PikoRuntime {
   async assistantSession(value: string): Promise<DurableChatSession> {
     const id = await this.harness.commit(async tx => (await requireAssistant(tx, value)).conversationId as ConversationId, ctx);
     return this.session(id);
+  }
+  async assistantSubagents(id: string) {
+    const owner = await this.harness.commit(async tx => (await requireAssistant(tx, id)).conversationId, ctx);
+    return this.subagentsService(String(owner));
   }
   tasksService() {
     return this.tasks;
@@ -489,7 +490,6 @@ export function createPiRuntime(
     return id === undefined ? runtime.session() : runtime.sideSession(id);
   };
   return {
-    telegramTopics: async () => (await get()).telegramTopics,
     appEvents: async () => (await get()).events,
     tasks: async () => (await get()).tasksService(),
     posts: async () => (await get()).postsService(),
@@ -499,10 +499,12 @@ export function createPiRuntime(
       list: async () => (await get()).assistants.list(),
       detail: async id => (await get()).assistants.detail(id),
       create: async (requestId, draft) => (await get()).assistants.create(requestId, draft),
-      update: async (id, draft) => (await get()).assistants.update(id, draft),
+      update: async (id, draft, token) => (await get()).assistants.update(id, draft, token),
+      telegramBindings: async () => (await get()).assistants.telegramBindings(),
       remove: async id => (await get()).assistants.remove(id),
       session: async id => (await get()).assistantSession(id),
       compact: async id => (await (await get()).assistantSession(id)).compact(),
+      subagents: async id => (await get()).assistantSubagents(id),
       modelSettings: async id => (await get()).assistantModelSettings(id),
       saveModelSettings: async (id, patch) => (await get()).saveAssistantModelSettings(id, patch),
       describe: async id => (await (await get()).assistantSession(id)).describe(),

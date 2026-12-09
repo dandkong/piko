@@ -3,7 +3,6 @@ import { CompactionExecutionError, ModelConfigurationError, RuntimeBusyError, ty
 import { normalizeMessage } from "../../chat/input";
 import { MAX_ATTACHMENTS } from "../../../shared/chat";
 import type { AttachmentStore } from "../../attachments/store";
-import type { TelegramTopicSync, TopicRoute } from "./topics";
 import { telegramErrorCode, type TelegramTransport } from "./api";
 import { withTelegramQuote } from "./quote";
 import { TelegramReply, TELEGRAM_STREAM_INTERVAL_MS } from "./output";
@@ -13,7 +12,7 @@ import { TelegramSubagentMenus } from "./subagent-menu";
 import { TelegramSkillMenus } from "./skills-menu";
 import { TelegramTaskMenus } from "./task-menu";
 import { TelegramPostMenus } from "./post-menu";
-import { UNLINKED_TOPIC, USE_PIKO_TOPIC, WELCOME, busyMessage, formatHelp, formatRecent, formatStatus } from "./command-format";
+import { WELCOME, busyMessage, formatHelp, formatRecent, formatStatus } from "./command-format";
 import { logWarn } from "../../logging";
 export { TELEGRAM_COMMANDS } from "./command-format";
 
@@ -21,7 +20,7 @@ export type TelegramMessage = {
   chatId: string; messageId: string; actorId: string; chatType: string; text?: string; replyText?: string;
   /** Photos and image documents; the channel downloads them into the shared attachment store. */
   attachments?: { fileId: string; name?: string; mime?: string }[];
-  threadId?: number; business?: boolean;
+  business?: boolean;
 };
 
 export type TelegramRuntime = Pick<AppRuntime,
@@ -31,35 +30,28 @@ type Menus = {
   menus: TelegramMenus; subagentMenus: TelegramSubagentMenus; skillMenus: TelegramSkillMenus;
   taskMenus: TelegramTaskMenus; postMenus: TelegramPostMenus;
 };
-/** Address of one command or reply: the ordinary private chat, or a topic linked to a conversation. */
-type Source = { store: ConversationStore; api: TelegramTransport; topic?: TopicRoute };
-
 export class TelegramChannel {
   private accepting = true;
   private notificationChatId?: string;
-  private readonly outputReady?: Promise<void>;
+  private readonly outputReady: Promise<void>;
   private unsubscribeOutput?: () => void;
-  private readonly output?: TelegramConversationOutput;
+  private readonly output: TelegramConversationOutput;
   private readonly tasks = new Set<Promise<void>>();
-  private readonly mainMenus: Menus;
-  // Menus are bound to an address so their buttons edit the message where they were opened.
-  private readonly topicMenus = new Map<number, Menus>();
+  private readonly menus: Menus;
   constructor(private readonly identity: { botId: string; username: string; userId: string },
     private readonly conversations: ConversationStore, private readonly runtime: TelegramRuntime,
     private readonly api: TelegramTransport, private readonly store: AttachmentStore,
     private readonly intervalMs = TELEGRAM_STREAM_INTERVAL_MS,
     private readonly onExitRequest?: () => void,
-    private readonly topics?: Pick<TelegramTopicSync, "route" | "unlinked">) {
-    this.mainMenus = this.createMenus(conversations, api);
-    if (!topics) {
-      const output = this.output = new TelegramConversationOutput(api, identity.userId, intervalMs, () => !!this.notificationChatId);
-      this.outputReady = conversations.observeRuntime(event => output.accept(event))
-        .then(unsubscribe => { if (this.accepting) this.unsubscribeOutput = unsubscribe; else unsubscribe(); });
-      this.track(this.outputReady);
-    }
+    private readonly target?: { id: string }) {
+    this.menus = this.createMenus(conversations, api, target?.id);
+    const output = this.output = new TelegramConversationOutput(api, identity.userId, intervalMs, () => !!this.notificationChatId);
+    this.outputReady = conversations.observeRuntime(event => output.accept(event))
+      .then(unsubscribe => { if (this.accepting) this.unsubscribeOutput = unsubscribe; else unsubscribe(); });
+    this.track(this.outputReady);
   }
 
-  private createMenus(store: ConversationStore, api: TelegramTransport, conversationId?: string, assistantId?: string): Menus {
+  private createMenus(store: ConversationStore, api: TelegramTransport, assistantId?: string): Menus {
     return {
       menus: new TelegramMenus(store, assistantId ? {
         describe: () => this.runtime.assistants.describe(assistantId),
@@ -69,35 +61,17 @@ export class TelegramChannel {
         save: patch => this.runtime.assistants.saveModelSettings(assistantId, patch),
       } : undefined),
       // Background work belongs to the conversation whose menu opened it.
-      subagentMenus: new TelegramSubagentMenus({ subagents: () => this.runtime.subagents(conversationId) }, api),
+      subagentMenus: new TelegramSubagentMenus({ subagents: () => assistantId ? this.runtime.assistants.subagents(assistantId) : this.runtime.subagents() }, api),
       skillMenus: new TelegramSkillMenus(this.runtime, api),
       taskMenus: new TelegramTaskMenus(this.runtime, api),
       postMenus: new TelegramPostMenus(() => this.runtime.posts(), api),
     };
   }
 
-  private menusFor(topic?: TopicRoute): Menus {
-    if (!topic) return this.mainMenus;
-    let value = this.topicMenus.get(topic.threadId);
-    if (!value) {
-      value = this.createMenus(topic.store, topic.api, String(topic.conversationId), topic.assistantId);
-      this.topicMenus.set(topic.threadId, value);
-      if (this.topicMenus.size > 32) this.topicMenus.delete(this.topicMenus.keys().next().value!);
-    }
-    return value;
-  }
-
   handleCallback(callback: TelegramCallback): void {
     if (!this.accepting || callback.actorId !== this.identity.userId || callback.chatType !== "private" ||
       callback.chatId !== this.identity.userId || callback.business) return;
-    const threadId = callback.threadId;
-    const topic = threadId === undefined ? undefined : this.topics?.route(threadId);
-    if (!topic && (this.topics || threadId !== undefined)) {
-      if (this.topics) this.track(this.api.answerCallback(callback.callbackId,
-        threadId === undefined ? USE_PIKO_TOPIC : UNLINKED_TOPIC, false));
-      return;
-    }
-    const { menus, subagentMenus, skillMenus, taskMenus, postMenus } = this.menusFor(topic);
+    const { menus, subagentMenus, skillMenus, taskMenus, postMenus } = this.menus;
     this.notificationChatId = callback.chatId;
     if (callback.data.startsWith("s:")) {
       this.track(subagentMenus.handle(callback));
@@ -110,7 +84,7 @@ export class TelegramChannel {
     } else {
       this.track(menus.handle(callback).catch(async error => {
         if (!(error instanceof TelegramMenuError)) throw error;
-        await (topic?.api ?? this.api).answerCallback(callback.callbackId, error.message, false);
+        await this.api.answerCallback(callback.callbackId, error.message, false);
       }));
     }
   }
@@ -118,22 +92,9 @@ export class TelegramChannel {
   async handle(message: TelegramMessage): Promise<void> {
     if (!this.accepting || message.actorId !== this.identity.userId || message.chatId !== this.identity.userId ||
       message.chatType !== "private" || message.business) return;
-    const threadId = message.threadId;
-    let topic: TopicRoute | undefined;
-    if (threadId !== undefined) {
-      if (!this.topics || !Number.isSafeInteger(threadId) || threadId < 1) return;
-      topic = this.topics.route(threadId);
-      if (!topic) {
-        this.track(this.topics.unlinked(threadId));
-        return;
-      }
-    } else if (this.topics) {
-      this.feedback(message, USE_PIKO_TOPIC);
-      return;
-    } else this.notificationChatId = message.chatId;
-    const store = topic?.store ?? this.conversations;
-    const output = topic?.output ?? this.output;
-    const feedback = (text: string) => this.feedback(message, text, topic?.api);
+    this.notificationChatId = message.chatId;
+    const store = this.conversations;
+    const feedback = (text: string) => this.track(new TelegramReply(this.api, message.chatId, "plain").update(text, true));
     const text = message.text?.trim() ?? "";
     const incoming = message.attachments ?? [];
     if (!text && !incoming.length) { feedback("Please send a text or a file."); return; }
@@ -146,8 +107,8 @@ export class TelegramChannel {
       if (match[1].toLowerCase() === "stop") {
         let cancelSuppression: (() => void) | undefined;
         try {
-          if (!topic) await this.outputReady;
-          cancelSuppression = output?.suppressStopNotice();
+          await this.outputReady;
+          cancelSuppression = this.output.suppressStopNotice();
           const stopped = await store.stop(`telegram:${this.identity.botId}:${message.chatId}:${message.messageId}:stop`);
           if (!stopped) cancelSuppression?.();
           feedback(stopped ? "Stopped." : "Nothing to stop.");
@@ -155,11 +116,11 @@ export class TelegramChannel {
           cancelSuppression?.();
           feedback("Couldn't stop. Try again.");
         }
-      } else this.track(this.command(message, match[1].toLowerCase(), { store, api: topic?.api ?? this.api, topic }));
+      } else this.track(this.command(message, match[1].toLowerCase()));
       return;
     }
     try {
-      if (!topic?.assistantId && !(await this.runtime.isModelReady())) {
+      if (!this.target && !(await this.runtime.isModelReady())) {
         const settings = await this.runtime.settings();
         if (!settings.mainModel)
           feedback("尚未选择默认模型。请先发送 /models 选择模型，再重新发送消息。");
@@ -187,9 +148,9 @@ export class TelegramChannel {
       return;
     }
     try {
-      if (!topic) await this.outputReady;
-      if (topic && this.topics?.route(topic.threadId) !== topic) return;
-      await store.submit(prompt, `telegram:${this.identity.botId}:${message.chatId}:${message.messageId}`, { channel: "telegram", botId: this.identity.botId, chatId: message.chatId, ...(topic && { threadId: topic.threadId }) }, paths);
+      await this.outputReady;
+      if (!this.accepting) return;
+      await store.submit(prompt, `telegram:${this.identity.botId}:${message.chatId}:${message.messageId}`, { channel: "telegram", botId: this.identity.botId, chatId: message.chatId }, paths);
     } catch (error) {
       if (error instanceof RuntimeBusyError) { feedback("Piko is busy with maintenance. Wait for it to finish, then resend your message."); return; }
       if (error instanceof ModelConfigurationError) {
@@ -202,8 +163,8 @@ export class TelegramChannel {
     }
   }
 
-  private async command(message: TelegramMessage, command: string, source: Source): Promise<void> {
-    try { await this.executeCommand(message, command, source); }
+  private async command(message: TelegramMessage, command: string): Promise<void> {
+    try { await this.executeCommand(message, command); }
     catch (error) {
       // Once admitted, the native lifecycle observer owns completion, cancellation and failure notices.
       if (error instanceof CompactionExecutionError) return;
@@ -212,7 +173,7 @@ export class TelegramChannel {
           command,
           telegramCode: telegramErrorCode(error),
         });
-      await new TelegramReply(source.api, message.chatId, "plain").update(error instanceof RuntimeBusyError
+      await new TelegramReply(this.api, message.chatId, "plain").update(error instanceof RuntimeBusyError
         ? busyMessage("compact")
         : command === "compact"
           ? "Couldn't confirm the compaction result. Your chat history is preserved. Check /status before retrying /compact."
@@ -221,9 +182,11 @@ export class TelegramChannel {
   }
 
   /** Global commands act everywhere; conversation commands act on the source conversation only. */
-  private async executeCommand(message: TelegramMessage, command: string, source: Source): Promise<void> {
-    const { store, api, topic } = source;
-    const menus = this.menusFor(topic);
+  private async executeCommand(message: TelegramMessage, command: string): Promise<void> {
+    const store = this.conversations;
+    const api = this.api;
+    const menus = this.menus;
+    const assistantId = this.target?.id;
     let text: string;
     if (command === "exit" && this.onExitRequest) {
       await new TelegramReply(api, message.chatId, "plain").update(
@@ -232,14 +195,14 @@ export class TelegramChannel {
       return;
     }
     if (command === "start") text = WELCOME;
-    else if (command === "help") text = formatHelp();
+    else if (command === "help") text = formatHelp(!!this.onExitRequest);
     else if (command === "status") {
       // Same fields in every entry; only the conversation behind the snapshot differs.
       const [snapshot, description, settings] = await Promise.all([
-        store.snapshot(), topic?.assistantId ? this.runtime.assistants.describe(topic.assistantId) : this.runtime.describe(), this.runtime.settings(),
+        store.snapshot(), assistantId ? this.runtime.assistants.describe(assistantId) : this.runtime.describe(), this.runtime.settings(),
       ]);
-      if (topic?.assistantId && !snapshot.busy) {
-        const chosen = await this.runtime.assistants.modelSettings(topic.assistantId);
+      if (assistantId && !snapshot.busy) {
+        const chosen = await this.runtime.assistants.modelSettings(assistantId);
         description.selection = chosen.effective ?? undefined;
       }
       text = formatStatus(snapshot, description, settings);
@@ -254,13 +217,13 @@ export class TelegramChannel {
     } else if (command === "skills") {
       await menus.skillMenus.open(message); return;
     } else if (command === "compact") {
-      if (!topic) await this.outputReady;
+      await this.outputReady;
       const snapshot = await store.snapshot();
       if (snapshot.compactions?.length) text = "Compaction is already running. Wait for it to finish; /stop cancels foreground work.";
       else {
         if (snapshot.busy) throw new RuntimeBusyError();
-        await store.changeRuntime(() => topic?.assistantId
-          ? this.runtime.assistants.compact(topic.assistantId)
+        await store.changeRuntime(() => assistantId
+          ? this.runtime.assistants.compact(assistantId)
           : this.runtime.compact());
         return; // All lifecycle feedback comes from the runtime subscription, not this command.
       }
@@ -268,10 +231,6 @@ export class TelegramChannel {
       text = formatRecent((await store.snapshot({ limit: 50 })).messages);
     } else text = "Unknown command. Use /help to see what's available.";
     await new TelegramReply(api, message.chatId, "plain").update(text, true);
-  }
-
-  private feedback(message: TelegramMessage, text: string, api = this.api): void {
-    this.track(new TelegramReply(api, message.chatId, "plain").update(text, true));
   }
 
   private track(promise: Promise<void>): void {
@@ -286,7 +245,7 @@ export class TelegramChannel {
 
   async drain(timeoutMs = 3000): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    try { await Promise.race([Promise.all([...this.tasks, this.output?.close(timeoutMs)]), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]); }
+    try { await Promise.race([Promise.all([...this.tasks, this.output.close(timeoutMs)]), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]); }
     finally { clearTimeout(timer); }
   }
 }

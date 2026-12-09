@@ -1,10 +1,8 @@
 import { Bot } from "grammy";
 import type { ConversationStores } from "../../chat/stores";
-import { TelegramTopicSync } from "./topics";
 import { TelegramApi, telegramErrorCode } from "./api";
 import { telegramReplyText } from "./quote";
 import { TelegramChannel, TELEGRAM_COMMANDS, type TelegramRuntime } from "./channel";
-import type { AppRuntime } from "../../runtime/types";
 import type { TelegramConfig } from "../../config";
 import type { AttachmentStore } from "../../attachments/store";
 import { MAX_ATTACHMENTS } from "../../../shared/chat";
@@ -15,20 +13,19 @@ export class TelegramBot {
   private readonly api: TelegramApi;
   private readonly startupController = new AbortController();
   private channel?: TelegramChannel;
-  private topics?: TelegramTopicSync;
   private polling?: Promise<void>;
   private starting?: Promise<void>;
   private stopping = false;
-  constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime & Pick<AppRuntime, "telegramTopics">,
+  constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime,
     private readonly attachments: AttachmentStore, bot?: Bot, private readonly onFailure?: () => void,
-    private readonly onExitRequest?: () => void) {
+    private readonly onExitRequest?: () => void, private readonly target?: { id: string; discardQueued?: boolean; onReady?: (username: string) => void }) {
     this.bot = bot ?? new Bot(config.token, { client: { timeoutSeconds: 10 } });
     this.api = new TelegramApi(this.bot, attachments);
     // A failed update is logged without taking down grammY's polling loop.
     this.bot.catch(error => logWarn("telegram.update.failed", { telegramCode: telegramErrorCode(error.error) }));
     this.bot.on("message", async ctx => {
       const message = ctx.msg;
-      if ("forum_topic_created" in message || "forum_topic_edited" in message) return;
+      if (message.message_thread_id !== undefined) return;
       const photo = "photo" in message ? message.photo?.at(-1) : undefined;
       const document = "document" in message ? message.document : undefined;
       const video = "video" in message ? message.video : undefined;
@@ -46,16 +43,14 @@ export class TelegramBot {
       ].slice(0, MAX_ATTACHMENTS);
       await this.channel?.handle({ chatId: String(ctx.chat.id), messageId: String(message.message_id),
         actorId: String(ctx.from?.id ?? ""), chatType: ctx.chat.type, text: message.text ?? caption, replyText, attachments,
-        threadId: message.message_thread_id,
         business: message.business_connection_id !== undefined || message.guest_query_id !== undefined });
     });
     this.bot.on("callback_query:data", ctx => {
       const message = ctx.callbackQuery.message;
-      if (!message || message.date === 0) return;
+      if (!message || message.date === 0 || message.message_thread_id !== undefined) return;
       this.channel?.handleCallback({ callbackId: ctx.callbackQuery.id, data: ctx.callbackQuery.data,
         actorId: String(ctx.callbackQuery.from.id), chatId: String(message.chat.id),
         messageId: String(message.message_id), chatType: message.chat.type,
-        threadId: message.message_thread_id,
         business: message.business_connection_id !== undefined || message.guest_query_id !== undefined });
     });
   }
@@ -68,18 +63,22 @@ export class TelegramBot {
     const signal = this.startupController.signal as unknown as typeof this.api.signal;
     await this.bot.init(signal);
     if (this.stopping) return;
-    await this.bot.api.setMyCommands(TELEGRAM_COMMANDS, {}, signal);
+    if (this.target && this.bot.botInfo.has_topics_enabled) throw new Error("Assistant Bot requires ordinary private chats.");
+    const commands = this.onExitRequest ? TELEGRAM_COMMANDS : TELEGRAM_COMMANDS.filter(command => command.command !== "exit");
+    await this.bot.api.setMyCommands(commands, {}, signal);
     if (this.stopping) return;
     const info = this.bot.botInfo;
     const botId = String(info.id);
-    if (info.has_topics_enabled === true) {
-      this.topics = new TelegramTopicSync({ botId, chatId: this.config.userId }, () => this.runtime.telegramTopics(), this.conversations, this.api);
-    }
+    const store = this.target ? await this.conversations.assistant(this.target.id) : this.conversations.main;
+    if (this.stopping) return;
     this.channel = new TelegramChannel({ botId, username: info.username!, userId: this.config.userId },
-      this.conversations.main, this.runtime, this.api, this.attachments, undefined, this.onExitRequest, this.topics);
+      store, this.runtime, this.api, this.attachments, undefined, this.onExitRequest, this.target);
     // grammY owns the cursor, webhook removal and persistent polling retries.
-    this.polling = this.bot.start({ timeout: 5, allowed_updates: ["message", "callback_query"],
-      onStart: () => { logInfo("telegram.polling.started"); this.topics?.start(); },
+    this.polling = this.bot.start({ timeout: 5, drop_pending_updates: this.target?.discardQueued, allowed_updates: ["message", "callback_query"],
+      onStart: info => {
+        if (info.username) this.target?.onReady?.(info.username);
+        logInfo("telegram.polling.started", { assistantId: this.target?.id });
+      },
     }).catch(error => this.failed(error));
   }
 
@@ -87,7 +86,7 @@ export class TelegramBot {
     if (this.stopping) return;
     this.channel?.stopAccepting();
     // Never log the SDK error itself: its request URL may contain the token.
-    logWarn("telegram.polling.failed", { telegramCode: telegramErrorCode(error) });
+    logWarn("telegram.polling.failed", { telegramCode: telegramErrorCode(error), assistantId: this.target?.id });
     this.onFailure?.();
   }
 
@@ -97,8 +96,10 @@ export class TelegramBot {
     this.startupController.abort();
     await this.starting;
     try { if (this.bot.isRunning()) await this.bot.stop(); }
-    finally { await this.polling; await this.topics?.close(); }
+    finally { await this.polling; }
   }
+
+  abortOutput(): void { this.api.controller.abort(); }
 
   async close(): Promise<void> {
     await this.channel?.drain();

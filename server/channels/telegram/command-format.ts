@@ -2,10 +2,6 @@ import type { ConversationResponse, Message } from "../../../shared/chat";
 import type { CompactionEvent, ModelSelection, RuntimeDescription } from "../../../shared/runtime";
 import type { ModelSettingsSnapshot } from "../../../shared/settings";
 import { DETAIL_TEXT_LIMIT, SUMMARY_TEXT_LIMIT, singleLine } from "../../runtime/text";
-import { MAIN_TELEGRAM_TOPIC_NAME } from "../../runtime/telegram-topic-doc";
-
-export const USE_PIKO_TOPIC = `Please continue in the ${MAIN_TELEGRAM_TOPIC_NAME} topic.`;
-export const UNLINKED_TOPIC = "This topic is not linked to a Piko conversation.";
 
 // One order for both setMyCommands and /help. Frequent controls first, onboarding last.
 export const TELEGRAM_COMMANDS = [
@@ -23,9 +19,9 @@ export const TELEGRAM_COMMANDS = [
   { command: "help", description: "Show available commands" },
   { command: "start", description: "Welcome and quick start" },
 ];
-export const WELCOME = "Welcome. Send a request directly, or use /help to see available commands.\nYour main conversation is shared with the Piko app.";
-export function formatHelp(): string {
-  return ["Available commands:", ...TELEGRAM_COMMANDS.map(item => `/${item.command} - ${item.description}`), "",
+export const WELCOME = "Welcome. Send a request directly, or use /help to see available commands.\nThis conversation is shared with the Piko app.";
+export function formatHelp(allowExit = true): string {
+  return ["Available commands:", ...TELEGRAM_COMMANDS.filter(item => allowExit || item.command !== "exit").map(item => `/${item.command} - ${item.description}`), "",
     "You can also send a request directly."].join("\n");
 }
 export function sameModel(a?: ModelSelection, b?: ModelSelection): boolean {

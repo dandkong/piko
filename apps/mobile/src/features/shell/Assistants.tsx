@@ -25,10 +25,11 @@ const pickerPadding = 6;
 const pickerChrome = (pickerPadding + 1) * 2; // Inner padding and border on both sides.
 const emojiRowPeek = 24;
 
+const hiddenToken = "••••••••";
 const blank: AssistantDraft = { name: "", description: "", instructions: "", emoji: "🤖" };
 const path = (id: string) => `/api/assistants/${encodeURIComponent(id)}`;
-async function json<T>(url: string, method = "GET", body?: unknown): Promise<T> {
-  return readJson<T>(await apiFetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), timeoutMs: 10000 }));
+async function json<T>(url: string, method = "GET", body?: unknown, timeoutMs = 10000): Promise<T> {
+  return readJson<T>(await apiFetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), timeoutMs }));
 }
 export function useAssistants() {
   const { t } = useTranslation();
@@ -92,6 +93,9 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
   const { colors } = useTheme();
   const { t } = useTranslation();
   const [draft, setDraft] = useState<AssistantDraft>(blank);
+  const [telegramBotBound, setTelegramBotBound] = useState(false);
+  const [telegramBotUsername, setTelegramBotUsername] = useState<string>();
+  const [telegramBotToken, setTelegramBotToken] = useState<string>();
   const [initial, setInitial] = useState<AssistantDraft>(blank);
   const [loaded, setLoaded] = useState(id === "new");
   const [busy, setBusy] = useState(false);
@@ -132,11 +136,11 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
   const [confirmDelete, setConfirmDelete] = useState(false);
   const requestId = useRef(createUuidV4());
   const lastCreateDraft = useRef<string | undefined>(undefined);
-  useEffect(() => { if (id === "new") return; let active = true; void json<AssistantDetail>(path(id)).then(a => { if (!active) return; const value = { name: a.name, description: a.description, instructions: a.instructions, emoji: a.emoji || "🤖" }; setDraft(value); setInitial(value); setLoaded(true); }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); }); return () => { active = false; }; }, [id]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  useEffect(() => { if (id === "new") return; let active = true; void json<AssistantDetail>(path(id)).then(a => { if (!active) return; const value = { name: a.name, description: a.description, instructions: a.instructions, emoji: a.emoji || "🤖" }; setDraft(value); setInitial(value); setTelegramBotBound(!!a.telegramBotBound); setTelegramBotUsername(a.telegramBotUsername); setLoaded(true); }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); }); return () => { active = false; }; }, [id]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || telegramBotToken !== undefined;
   const close = () => { if (busy) return; if (picker) { closePicker(); return; } onClose(); };
   useDismissOnBack(!confirmDelete && !picker, close, { capture: true });
-  const save = async () => { if (busy || !draft.name.trim()) return; setBusy(true); setError(""); if (id === "new") { const value = JSON.stringify(draft); if (lastCreateDraft.current !== undefined && lastCreateDraft.current !== value) requestId.current = createUuidV4(); lastCreateDraft.current = value; } try { const result = await json<AssistantDetail>(id === "new" ? "/api/assistants" : path(id), id === "new" ? "POST" : "PATCH", id === "new" ? { requestId: requestId.current, ...draft } : draft); onSaved(result); } catch (e) { setError(e instanceof Error ? e.message : t("assistant.saveFailed")); } finally { setBusy(false); } };
+  const save = async () => { if (busy || !draft.name.trim()) return; setBusy(true); setError(""); if (id === "new") { const value = JSON.stringify(draft); if (lastCreateDraft.current !== undefined && lastCreateDraft.current !== value) requestId.current = createUuidV4(); lastCreateDraft.current = value; } try { const result = await json<AssistantDetail>(id === "new" ? "/api/assistants" : path(id), id === "new" ? "POST" : "PATCH", id === "new" ? { requestId: requestId.current, ...draft } : { ...draft, telegramBotToken }, telegramBotToken === undefined ? undefined : 30000); onSaved(result); } catch (e) { setError(e instanceof Error ? e.message : t("assistant.saveFailed")); } finally { setBusy(false); } };
   const remove = async () => { if (id === "new" || busy) return; setBusy(true); setError(""); try { const response = await apiFetch(path(id), { method: "DELETE", timeoutMs: 10000 }); if (!response.ok) await readJson(response); onDeleted(id); } catch (e) { setError(e instanceof Error ? e.message : t("assistant.deleteFailed")); setConfirmDelete(false); } finally { setBusy(false); } };
   const input = (field: "name" | "description" | "instructions", maxLength: number) => {
     const multiline = field !== "name";
@@ -174,6 +178,16 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
             <Text style={styles.label}>{t("assistant.instructions")}</Text>
             {input("instructions", ASSISTANT_INSTRUCTIONS_LIMIT)}
           </View>
+          {id !== "new" && <View style={styles.field}>
+            <Text style={styles.label}>{t("assistant.telegramToken")}{telegramBotUsername ? ` · @${telegramBotUsername}` : ""}</Text>
+            <FormInput accessibilityLabel={t("assistant.telegramToken")} editable={loaded && !busy}
+              secureTextEntry autoCorrect={false} autoCapitalize="none" autoComplete="off" maxLength={256}
+              value={telegramBotToken ?? (telegramBotBound ? hiddenToken : "")}
+              onChangeText={value => {
+                const next = value.replaceAll("•", "");
+                setTelegramBotToken(next !== "" || telegramBotBound ? next : undefined);
+              }} />
+          </View>}
         </AssistantSettingsCard>
         {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         <View style={styles.actions}>

@@ -1,6 +1,7 @@
 import { isRequestId } from "../../shared/chat";
 import type { AppRuntime } from "../runtime/types";
 import { validateAssistantDraft } from "../runtime/assistants";
+import type { AssistantTelegramBots } from "../channels/telegram/assistant-bots";
 import { json, readObjectBody } from "../http";
 
 export async function assistantRequest(
@@ -8,6 +9,7 @@ export async function assistantRequest(
   runtime: AppRuntime,
   maxBytes: number,
   forget: (id: string) => Promise<void>,
+  telegram?: AssistantTelegramBots,
 ): Promise<Response | undefined> {
   const path = new URL(request.url).pathname;
   const match = /^\/api\/assistants\/([^/]+)(\/model)?$/.exec(path);
@@ -28,13 +30,18 @@ export async function assistantRequest(
         return json(await runtime.assistants.saveModelSettings(id, await readObjectBody(request, maxBytes)));
       return json({ error: "Not found." }, 404);
     }
-    if (request.method === "GET") return json(await runtime.assistants.detail(id));
+    const detail = (value: Awaited<ReturnType<AppRuntime["assistants"]["detail"]>>) =>
+      json({ ...value, telegramBotUsername: telegram?.username(id) });
+    if (request.method === "GET") return detail(await runtime.assistants.detail(id));
     if (request.method === "PATCH") {
-      const draft = validateAssistantDraft(await readObjectBody(request, maxBytes));
-      return json(await runtime.assistants.update(id, draft));
+      const { telegramBotToken, ...input } = await readObjectBody(request, maxBytes);
+      const draft = validateAssistantDraft(input);
+      const save = (token?: string) => runtime.assistants.update(id, draft, token);
+      return detail(await (telegram && telegramBotToken !== undefined ? telegram.update(id, telegramBotToken, save) : save()));
     }
     if (request.method === "DELETE") {
-      await runtime.assistants.remove(id);
+      const remove = () => runtime.assistants.remove(id);
+      await (telegram ? telegram.remove(id, remove) : remove());
       await forget(id);
       return new Response(null, { status: 204 });
     }

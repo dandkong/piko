@@ -9,7 +9,7 @@ import { singleLine } from "../../runtime/text";
 
 type Address = { chatId: string; messageId: string };
 export type TelegramCallback = Address & {
-  callbackId: string; actorId: string; chatType: string; data: string; threadId?: number; business?: boolean;
+  callbackId: string; actorId: string; chatType: string; data: string; business?: boolean;
 };
 type Description = RuntimeDescription & { preferences?: AssistantModelPreferences };
 type AssistantModels = { read(): Promise<AssistantModelSettings>; save(patch: Partial<AssistantModelPreferences>): Promise<AssistantModelSettings> };
