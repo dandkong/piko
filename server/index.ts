@@ -78,7 +78,7 @@ try {
   logError("runtime.start_failed");
   throw error;
 }
-const assistantBots = new AssistantTelegramBots(piko.channels.telegram, chats, runtime, attachments);
+const assistantBots = new AssistantTelegramBots(piko.channels.telegram, chats, runtime, attachments, requestExit);
 const server = Bun.serve({
   development: false,
   hostname: config.hostname,
@@ -127,6 +127,10 @@ async function shutdown(
   logInfo("server.shutdown.completed", { failed, exitCode: failed ? 1 : 0 });
   process.exit(failed ? 1 : 0);
 }
+function requestExit() {
+  // Leave the command handler before shutdown drains Telegram work.
+  setTimeout(() => void shutdown(true, "exit_command"), 0);
+}
 process.on("SIGINT", () => {
   void shutdown(false, "signal");
 });
@@ -141,13 +145,10 @@ if (piko.channels.telegram.enabled) {
       chats,
       runtime,
       attachments,
+      requestExit,
       undefined,
       () => {
         void shutdown(true, "telegram_failure");
-      },
-      () => {
-        // Exit nonzero after graceful cleanup so Restart=on-failure can restart the service.
-        setTimeout(() => void shutdown(true, "exit_command"), 0);
       },
     );
   } catch {

@@ -20,8 +20,8 @@ export const TELEGRAM_COMMANDS = [
   { command: "start", description: "Welcome and quick start" },
 ];
 export const WELCOME = "Welcome. Send a request directly, or use /help to see available commands.\nThis conversation is shared with the Piko app.";
-export function formatHelp(allowExit = true): string {
-  return ["Available commands:", ...TELEGRAM_COMMANDS.filter(item => allowExit || item.command !== "exit").map(item => `/${item.command} - ${item.description}`), "",
+export function formatHelp(): string {
+  return ["Available commands:", ...TELEGRAM_COMMANDS.map(item => `/${item.command} - ${item.description}`), "",
     "You can also send a request directly."].join("\n");
 }
 export function sameModel(a?: ModelSelection, b?: ModelSelection): boolean {

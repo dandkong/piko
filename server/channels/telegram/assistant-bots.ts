@@ -11,7 +11,7 @@ import { telegramErrorCode } from "./api";
 const tokenPattern = /^([1-9]\d*):[A-Za-z0-9_-]{20,}$/;
 const botId = (token: string) => token.split(":", 1)[0];
 
-/** The main Bot is configured separately; assistant Bots never control backend lifetime. */
+/** The main Bot is configured separately; assistant Bot polling failures never stop the backend. */
 export class AssistantTelegramBots {
   private readonly usernames = new Map<string, string>();
   private readonly running = new Map<string, TelegramBot>();
@@ -20,6 +20,7 @@ export class AssistantTelegramBots {
 
   constructor(private readonly config: PikoConfig["channels"]["telegram"],
     private readonly chats: ConversationStores, private readonly runtime: AppRuntime, private readonly attachments: AttachmentStore,
+    private readonly onExitRequest: () => void,
     private readonly createBot = (token: string) => new Bot(token, { client: { timeoutSeconds: 6 } })) {}
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -99,10 +100,10 @@ export class AssistantTelegramBots {
   private launch(id: string, token: string, bot?: Bot, discardQueued = false) {
     if (!this.config.enabled || this.running.has(id)) return;
     const worker = new TelegramBot({ token, userId: this.config.userId }, this.chats, this.runtime,
-      this.attachments, bot ?? this.createBot(token), () => {
+      this.attachments, this.onExitRequest, bot ?? this.createBot(token), () => {
         void this.serialize(async () => { if (this.running.get(id) === worker) await this.stop(id); })
           .catch(() => logWarn("telegram.assistant.cleanup_failed", { assistantId: id }));
-      }, undefined, { id, discardQueued, onReady: username => {
+      }, { id, discardQueued, onReady: username => {
         if (this.running.get(id) === worker) this.usernames.set(id, username);
       } });
     this.running.set(id, worker);

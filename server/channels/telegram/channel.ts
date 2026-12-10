@@ -41,8 +41,8 @@ export class TelegramChannel {
   constructor(private readonly identity: { botId: string; username: string; userId: string },
     private readonly conversations: ConversationStore, private readonly runtime: TelegramRuntime,
     private readonly api: TelegramTransport, private readonly store: AttachmentStore,
+    private readonly onExitRequest: () => void,
     private readonly intervalMs = TELEGRAM_STREAM_INTERVAL_MS,
-    private readonly onExitRequest?: () => void,
     private readonly target?: { id: string }) {
     this.menus = this.createMenus(conversations, api, target?.id);
     const output = this.output = new TelegramConversationOutput(api, identity.userId, intervalMs, () => !!this.notificationChatId);
@@ -188,14 +188,14 @@ export class TelegramChannel {
     const menus = this.menus;
     const assistantId = this.target?.id;
     let text: string;
-    if (command === "exit" && this.onExitRequest) {
+    if (command === "exit") {
       await new TelegramReply(api, message.chatId, "plain").update(
         "Exiting Piko. Automatic restart depends on your configuration.", true);
       this.onExitRequest();
       return;
     }
     if (command === "start") text = WELCOME;
-    else if (command === "help") text = formatHelp(!!this.onExitRequest);
+    else if (command === "help") text = formatHelp();
     else if (command === "status") {
       // Same fields in every entry; only the conversation behind the snapshot differs.
       const [snapshot, description, settings] = await Promise.all([

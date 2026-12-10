@@ -17,8 +17,8 @@ export class TelegramBot {
   private starting?: Promise<void>;
   private stopping = false;
   constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime,
-    private readonly attachments: AttachmentStore, bot?: Bot, private readonly onFailure?: () => void,
-    private readonly onExitRequest?: () => void, private readonly target?: { id: string; discardQueued?: boolean; onReady?: (username: string) => void }) {
+    private readonly attachments: AttachmentStore, private readonly onExitRequest: () => void, bot?: Bot,
+    private readonly onFailure?: () => void, private readonly target?: { id: string; discardQueued?: boolean; onReady?: (username: string) => void }) {
     this.bot = bot ?? new Bot(config.token, { client: { timeoutSeconds: 10 } });
     this.api = new TelegramApi(this.bot, attachments);
     // A failed update is logged without taking down grammY's polling loop.
@@ -64,15 +64,14 @@ export class TelegramBot {
     await this.bot.init(signal);
     if (this.stopping) return;
     if (this.target && this.bot.botInfo.has_topics_enabled) throw new Error("Assistant Bot requires ordinary private chats.");
-    const commands = this.onExitRequest ? TELEGRAM_COMMANDS : TELEGRAM_COMMANDS.filter(command => command.command !== "exit");
-    await this.bot.api.setMyCommands(commands, {}, signal);
+    await this.bot.api.setMyCommands(TELEGRAM_COMMANDS, {}, signal);
     if (this.stopping) return;
     const info = this.bot.botInfo;
     const botId = String(info.id);
     const store = this.target ? await this.conversations.assistant(this.target.id) : this.conversations.main;
     if (this.stopping) return;
     this.channel = new TelegramChannel({ botId, username: info.username!, userId: this.config.userId },
-      store, this.runtime, this.api, this.attachments, undefined, this.onExitRequest, this.target);
+      store, this.runtime, this.api, this.attachments, this.onExitRequest, undefined, this.target);
     // grammY owns the cursor, webhook removal and persistent polling retries.
     this.polling = this.bot.start({ timeout: 5, drop_pending_updates: this.target?.discardQueued, allowed_updates: ["message", "callback_query"],
       onStart: info => {
