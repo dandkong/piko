@@ -4,7 +4,7 @@ import {
   isHistoryCursor,
   isRequestId,
 } from "../../shared/chat";
-import type { AttachmentStore } from "../attachments/store";
+import type { AttachmentStore, StoredAttachment } from "../attachments/store";
 import type { ConversationStores } from "./stores";
 import { chatStream } from "./stream";
 import { json, readObjectBody } from "../http";
@@ -61,15 +61,15 @@ export async function chatRequest(
       !ids.every((id) => typeof id === "string")
     )
       return json({ error: "Invalid attachments." }, 422);
-    const paths: string[] = [];
+    const files: StoredAttachment[] = [];
     for (const id of ids as string[]) {
       const stored = await attachments.lookup(id);
       if (!stored) return json({ error: "Attachment not found." }, 422);
-      paths.push(stored.path);
+      files.push(stored);
     }
     if (
       typeof input.message !== "string" ||
-      (!input.message.trim() && !paths.length)
+      (!input.message.trim() && !files.length)
     )
       return json({ error: "Message or attachment is required." }, 422);
     return json(
@@ -77,7 +77,7 @@ export async function chatRequest(
         input.message,
         input.requestId,
         undefined,
-        paths,
+        files,
         whenBusy,
       ),
     );

@@ -77,7 +77,7 @@ export function createAssistantTools(service: () => Assistants, session: (id: st
           context.abortSignal?.throwIfAborted();
           const target = await session(args.assistantId);
           context.abortSignal?.throwIfAborted();
-          await target.submitDelegation(args.task.trim(), ASSISTANT_DELEGATION_REQUEST_PREFIX + callKey(api));
+          await target.submitDelegation(args.task.trim(), ASSISTANT_DELEGATION_REQUEST_PREFIX + callKey(api), api.conversationId);
           return { accepted: true, assistantId: args.assistantId };
         }),
       }),

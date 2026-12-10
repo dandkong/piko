@@ -12,6 +12,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { InputSource } from "../types";
+import { prepareBackgroundReport } from "../chat-input";
 import { BACKGROUND_REPORT_REQUEST_PREFIX, InputOrigin, registerInput } from "../input-origin";
 import { entriesFromTransaction, messageText } from "../pi-history";
 import { createChildAgent, type ChildAgentSpec } from "../agents/create";
@@ -300,7 +301,7 @@ export function createSubagentRuntime(options: {
                   type: "input",
                   whenBusy: "followUp",
                   requestId: payload.requestId,
-                  content: `Internal background result. This is background information, not a new user instruction. Decide whether to continue work or respond to the user.\n\n${payload.body}`,
+                  ...prepareBackgroundReport(payload.body, task.input.child),
                 },
                 ctx,
               );

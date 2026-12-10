@@ -19,10 +19,11 @@ import type {
   ChatSession,
   SessionEvent,
 } from "./types";
-import { attachmentPrompt } from "../chat/input";
+import type { StoredAttachment } from "../attachments/store";
+import { prepareChatInput } from "./chat-input";
 import { CompactionExecutionError, ModelConfigurationError } from "./types";
 import { compactionResult } from "./compactions";
-import { ASSISTANT_DELEGATION_PROMPT_PREFIX, assistantDelegationInput, registerInput } from "./input-origin";
+import { assistantDelegationInput, registerInput } from "./input-origin";
 import { loadWorkspaceResources } from "./resources";
 import {
   requireAvailableModel,
@@ -173,21 +174,20 @@ export class DurableChatSession implements ChatSession {
     text: string,
     requestId: string,
     source: InputSource = { channel: "app" },
-    attachments: readonly string[] = [],
+    attachments: readonly StoredAttachment[] = [],
     whenBusy: ChatSendMode = "steer",
   ) {
     if (requestId.startsWith("piko:"))
       throw new Error("Reserved input identity.");
-    return this.submitInput(attachmentPrompt(text, attachments), requestId, source, attachments.length, whenBusy);
+    return this.submitInput(text, requestId, source, attachments, whenBusy);
   }
 
-  submitDelegation(task: string, requestId: string) {
+  submitDelegation(task: string, requestId: string, fromConversationId: number) {
     if (!assistantDelegationInput(requestId)) throw new Error("Invalid delegation identity.");
-    // The model sees the origin too; the history uses typed metadata for the UI label.
-    return this.submitInput(ASSISTANT_DELEGATION_PROMPT_PREFIX + task, requestId, { channel: "app" }, 0, "followUp");
+    return this.submitInput(task, requestId, { channel: "delegation", fromConversationId }, [], "followUp");
   }
 
-  private submitInput(prompt: string, requestId: string, source: InputSource, attachmentCount: number, whenBusy: ChatSendMode) {
+  private submitInput(text: string, requestId: string, source: InputSource, attachments: readonly StoredAttachment[], whenBusy: ChatSendMode) {
     return this.control.serial(async () => {
       this.control.assertInput();
       const existing = await this.submission(requestId);
@@ -200,13 +200,13 @@ export class DurableChatSession implements ChatSession {
       }
       await this.assertWritable();
       await this.requireCurrentAgent();
-      const draft = { type: "input" as const, content: prompt, requestId, whenBusy };
+      const draft = { type: "input" as const, ...prepareChatInput(text, source, attachments), requestId, whenBusy };
       const recordOrigin = async (tx: Tx) => {
         (await tx.doc(Recovery, this.conversation.id)).interruption = "";
         await registerInput(tx, requestId, source, false, undefined, this.conversation.id);
       };
       let handle;
-      if (assistantDelegationInput(requestId)) {
+      if (source.channel === "delegation") {
         // Admit before the first table write; reacquire the handle after commit.
         const id = await this.conversation.commit(async tx => {
           const id = await this.conversation.admit(tx, draft);
@@ -224,7 +224,7 @@ export class DurableChatSession implements ChatSession {
       logInfo("conversation.input.accepted", {
         conversationId: String(this.conversation.id),
         channel: source.channel,
-        attachmentCount,
+        attachmentCount: attachments.length,
       });
       void handle
         .wait(ctx)

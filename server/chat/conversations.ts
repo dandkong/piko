@@ -1,3 +1,4 @@
+import type { StoredAttachment } from "../attachments/store";
 import {
   CHAT_PAGE_SIZE,
   type ChatSendMode,
@@ -124,7 +125,7 @@ export class ConversationStore {
     message: string,
     requestId: string,
     source?: InputSource,
-    attachments?: readonly string[],
+    attachments?: readonly StoredAttachment[],
     whenBusy?: ChatSendMode,
   ) {
     message = normalizeMessage(message, !!attachments?.length);

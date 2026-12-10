@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, join, resolve, sep } from "node:path";
+import { mkdir, open, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { extension as extensionForMime, lookup as lookupMime } from "mime-types";
 import { MAX_ATTACHMENT_BYTES } from "../../shared/chat";
 export { MAX_ATTACHMENT_BYTES } from "../../shared/chat";
 
 /** One stored upload. The model reads `path`; channels share the same file. */
-export type StoredAttachment = { id: string; path: string; mime: string; bytes: number };
+export type StoredAttachment = { id: string; name: string; path: string; mime: string; bytes: number };
+type UploadMetadata = Pick<StoredAttachment, "name" | "mime">;
+const UPLOAD_METADATA_SUFFIX = ".meta.json";
 
 /** Sniff the formats both the model and the image processor accept; never trust a client-supplied type. */
 export function detectAttachmentMimeType(bytes: Uint8Array): string | undefined {
@@ -46,40 +48,52 @@ export class AttachmentStore {
     if (!bytes.length) throw new Error("The attachment is empty.");
     if (bytes.length > this.maxBytes) throw new Error("The attachment is too large.");
     const detected = detectAttachmentMimeType(bytes);
-    const extension = nameExtension(input.name) ?? ((detected && extensionForMime(detected)) || (input.mime && extensionForMime(input.mime)) || "bin");
+    const hint = input.mime?.split(";", 1)[0]?.trim().toLowerCase();
+    const suggested = (detected && extensionForMime(detected)) || (hint && extensionForMime(hint));
+    const extension = nameExtension(safeAttachmentName(input.name)) ?? (suggested && /^[a-z0-9]{1,16}$/.test(suggested) ? suggested : "bin");
     const name = safeAttachmentName(input.name) ?? `attachment.${extension}`;
-    const id = `${randomUUID()}/${name}`;
+    const id = `${randomUUID()}.${extension}`;
     const fromExtension = detectExtension(name);
-    const mime = detected ?? (fromExtension !== "application/octet-stream" ? fromExtension : input.mime ?? "application/octet-stream");
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const mime = detected ?? (fromExtension !== "application/octet-stream" ? fromExtension : hint || "application/octet-stream");
+    const metadata = { name, mime: validMime(mime) ? mime : "application/octet-stream" };
     const path = this.pathOf(id);
-    const directory = join(this.directory, id.slice(0, id.indexOf("/")));
-    await mkdir(directory, { mode: 0o700 });
-    try { await writeFile(path, bytes, { mode: 0o600, flag: "wx" }); }
-    catch (error) {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+    try {
+      // The metadata file also marks an upload as ready for lookup.
+      await writeFile(path + UPLOAD_METADATA_SUFFIX, JSON.stringify(metadata), { mode: 0o600, flag: "wx" });
+    } catch (error) {
       await unlink(path).catch(() => {});
-      await rmdir(directory).catch(() => {});
       throw error;
     }
-    return { id, path, mime, bytes: bytes.length };
+    return { id, path, ...metadata, bytes: bytes.length };
   }
 
   async read(id: string): Promise<{ attachment: StoredAttachment; bytes: Uint8Array } | undefined> {
-    if (!this.allowed(id)) return undefined;
+    if (!isUploadId(id)) return undefined;
     const path = this.pathOf(id);
     try {
+      const { name, mime } = await this.uploadMetadata(id);
       const bytes = new Uint8Array(await readFile(path));
-      return { attachment: { id, path, mime: detectAttachmentMimeType(bytes) ?? detectExtension(id), bytes: bytes.length }, bytes };
+      return { attachment: { id, name, path, mime: detectAttachmentMimeType(bytes) ?? mime, bytes: bytes.length }, bytes };
     } catch { return undefined; }
   }
 
   async lookup(id: string): Promise<StoredAttachment | undefined> {
-    if (!this.allowed(id)) return undefined;
+    if (!isUploadId(id)) return undefined;
     const path = this.pathOf(id);
     try {
       const info = await stat(path);
-      return info.isFile() ? { id, path, mime: detectExtension(id), bytes: info.size } : undefined;
+      if (!info.isFile()) return undefined;
+      return { id, path, ...await this.uploadMetadata(id), bytes: info.size };
     } catch { return undefined; }
+  }
+
+  private async uploadMetadata(id: string): Promise<UploadMetadata> {
+    const value = JSON.parse(await readFile(this.pathOf(id) + UPLOAD_METADATA_SUFFIX, "utf8")) as UploadMetadata;
+    if (!value || typeof value.name !== "string" || safeAttachmentName(value.name) !== value.name || !validMime(value.mime))
+      throw new Error("Invalid upload metadata.");
+    return { name: value.name, mime: value.mime };
   }
 
   /** Snapshot an assistant-sent file without changing the original. */
@@ -132,17 +146,19 @@ export class AttachmentStore {
   private pathOf(id: string): string {
     return join(this.directory, id);
   }
-
-  private allowed(id: string): boolean {
-    const parts = id.split("/");
-    const valid = parts.length === 1 ? safeAttachmentName(id) === id
-      : parts.length === 2 && isSnapshotId(parts[0]!) && safeAttachmentName(parts[1]) === parts[1];
-    return valid && resolve(this.pathOf(id)).startsWith(resolve(this.directory) + sep);
-  }
 }
 
 export function isSnapshotId(id: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+}
+
+function isUploadId(id: string): boolean {
+  const parts = id.split(".");
+  return parts.length === 2 && isSnapshotId(parts[0]!) && /^[a-z0-9]{1,16}$/.test(parts[1]!);
+}
+
+function validMime(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(value);
 }
 
 function nameExtension(name: string | undefined): string | undefined {

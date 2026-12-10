@@ -1,3 +1,4 @@
+import type { StoredAttachment } from "../attachments/store";
 import type { SideChat } from "../../shared/side-chats";
 import type { AssistantDraft, AssistantListItem, AssistantDetail } from "../../shared/assistants";
 import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult } from "../../shared/settings";
@@ -19,7 +20,8 @@ export type SessionEvent =
   | CompactionEvent;
 /** A native compaction task was admitted; its lifecycle observer owns the terminal notification. */
 export class CompactionExecutionError extends Error {}
-export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string };
+export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string }
+  | { channel: "delegation"; fromConversationId: number };
 export class RuntimeBusyError extends Error { constructor() { super("Stop the current reply before changing runtime configuration."); } }
 export class StorageDeletionBlocked extends Error { readonly status = 409; }
 export class ModelConfigurationError extends Error {
@@ -30,7 +32,7 @@ export interface ChatSession {
   readonly isStreaming: boolean;
   snapshot(options?: { limit: number }): Promise<ConversationResponse>;
   history(before?: string, limit?: number): Promise<HistoryPage>;
-  submit(text: string, requestId: string, source?: InputSource, attachments?: readonly string[], whenBusy?: ChatSendMode): Promise<{ submission: SubmissionReceipt; duplicate: boolean }>;
+  submit(text: string, requestId: string, source?: InputSource, attachments?: readonly StoredAttachment[], whenBusy?: ChatSendMode): Promise<{ submission: SubmissionReceipt; duplicate: boolean }>;
   submission(requestId: string): Promise<SubmissionReceipt | undefined>;
   subscribe(listener: (event: SessionEvent) => void): () => void;
   abort(commandId?: string): Promise<boolean>;

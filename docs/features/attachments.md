@@ -4,7 +4,7 @@ Web、iOS 和 Android 聊天支持选择文件并上传；Web 还支持粘贴浏
 
 ## 统一附件存储
 
-用户上传、Telegram 下载及助手发送的快照保存在 `PIKO_HOME/state/attachments/`，不在工作区内；上传保留安全化原文件名，各次使用独立身份。Piko 接收和发送的单文件上限为 100 MiB，Telegram 另有平台限制。附件不自动过期，备份 PIKO_HOME 时应一并保护；手动删除文件会使历史链接失效。
+用户上传、Telegram 下载及助手发送的快照保存在 `PIKO_HOME/state/attachments/`，不在工作区内；新上传和 Telegram 入站附件以小写 `UUID.扩展名` 平铺保存，保留原文件内容；安全化原名和 MIME 单独记录，展示与下载沿用原名。已有附件路径不改。Piko 接收和发送的单文件上限为 100 MiB，Telegram 另有平台限制。附件不自动过期，备份 PIKO_HOME 时应一并保护；手动删除文件会使历史链接失效。
 
 ## 助手发送文件
 

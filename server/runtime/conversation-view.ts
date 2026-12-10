@@ -31,13 +31,13 @@ import {
   projectPiHistory,
   historyAroundPiMessage,
   searchPiHistory,
-  splitAttachments,
   readPiEntries,
   readPiInputs,
 } from "./pi-history";
 import { PiMessageEvents } from "./pi-events";
 import { latestChatReply } from "./chat-reply";
-import { assistantDelegationInput, internalInput, visibleInputText } from "./input-origin";
+import { internalInput } from "./input-origin";
+import { chatInputFields, isChatInputKind, queuedChatInputData } from "./chat-input";
 import type { WorkspaceModelConfig } from "./model-config";
 import { Recovery } from "./conversation-docs";
 import { logError, logInfo, logWarn } from "../logging";
@@ -342,7 +342,7 @@ export class ConversationView {
     this.syncToolCalls(live, initial);
     if (!initial)
       for (const entry of added)
-        if (entry.kind === "pi.user") this.emit({ type: "input-applied" });
+        if (isChatInputKind(entry.kind)) this.emit({ type: "input-applied" });
     if (initial) {
       const through = view.entries.reduce((latest, entry) => Math.max(latest, entry.id), 0);
       const seed = this.entries.filter(entry => entry.id <= through);
@@ -656,16 +656,15 @@ export class ConversationView {
           const input = await this.storage.submission(item.id, ctx);
           if (await internalInput(tx, input?.requestId, this.conversation.id))
             continue;
-          const text = messageText(item.content);
-          const projected = assistantDelegationInput(input?.requestId) ? { text: visibleInputText(text, input?.requestId) } : splitAttachments(text);
+          const data = queuedChatInputData(item.entry);
+          const fields = data ? chatInputFields(data)
+            : { content: messageText(item.content) };
           queued.push({
             id: `input-${item.id}`,
             role: "user",
-            content: projected.text,
             createdAt: 0,
-            ...(projected.attachments && { attachments: projected.attachments }),
             ...(input?.requestId && { requestId: input.requestId }),
-            ...(assistantDelegationInput(input?.requestId) && { delegatedBy: "piko" as const }),
+            ...fields,
           });
         }
       const recovery = await tx.doc(Recovery, this.conversation.id);

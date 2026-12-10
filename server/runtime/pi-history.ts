@@ -1,9 +1,9 @@
 import type { Cursor, EntryId, EntryRecord, Session, Storage, ConversationId, Tx } from "@earendil-works/pi-durable";
 import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { assistantDelegationInput, internalInput, visibleInputText } from "./input-origin";
-import { CHAT_PAGE_SIZE, type HistoryPage, type Message, type MessageAttachment } from "../../shared/chat";
-import { detectExtension, isSnapshotId } from "../attachments/store";
+import { ChatInputEntry, chatInputFields, isChatInputKind } from "./chat-input";
+import { internalInput } from "./input-origin";
+import { CHAT_PAGE_SIZE, type HistoryPage, type Message } from "../../shared/chat";
 import { PREVIEW_EXCERPT_MAX_CHARS } from "../domain/text-limits";
 import { SentAttachmentEntry, sentAttachmentMessage } from "./sent-attachments";
 import { WidgetEntry, widgetMessage } from "./widgets";
@@ -58,7 +58,7 @@ export async function historyPageFromTransaction(tx: Tx, inputs: ReadonlyMap<num
       ...(before && { maxEntryId: (Number(before) - 1) as EntryRecord["id"] }) }, 100, cursor);
     for (const entry of page.items) {
       entries.push(entry);
-      if (entry.kind !== "pi.user" && entry.kind !== "pi.assistant" && !SentAttachmentEntry.is(entry) && !WidgetEntry.is(entry)) continue;
+      if (!isChatInputKind(entry.kind) && entry.kind !== "pi.assistant" && !SentAttachmentEntry.is(entry) && !WidgetEntry.is(entry)) continue;
       const requestId = inputs.get(entry.id);
       if (requestId && await internalInput(tx, requestId, conversationId)) continue;
       const projected = projectPiHistory([entry], requestId ? new Map([[entry.id, requestId]]) : undefined).messages;
@@ -73,21 +73,6 @@ export async function historyPageFromTransaction(tx: Tx, inputs: ReadonlyMap<num
   return { ...result, entries };
 }
 
-/** Attachment paths are model input; the UI gets ids and served URLs instead of the raw block. */
-const ATTACHED = /^<attached>\n([\s\S]*?)\n<\/attached>\n?/;
-export function splitAttachments(content: string): { text: string; attachments?: MessageAttachment[] } {
-  const match = ATTACHED.exec(content);
-  if (!match) return { text: content };
-  const attachments = match[1].split("\n").map(line => line.trim()).filter(Boolean).map(path => {
-    const segments = path.split("/");
-    const name = segments.at(-1)!;
-    const parent = segments.at(-2);
-    const id = parent && isSnapshotId(parent) ? `${parent}/${name}` : name;
-    return { id, name, url: `/api/attachments/${encodeURIComponent(id)}`, mime: detectExtension(name) };
-  });
-  return { text: content.slice(match[0].length).trim(), ...(attachments.length && { attachments }) };
-}
-
 export function projectPiHistory(
   entries: readonly EntryRecord[],
   inputs: ReadonlyMap<number, string> = new Map<number, string>(),
@@ -100,15 +85,19 @@ export function projectPiHistory(
       messages.push(widgetMessage(entry.id, entry.data));
     } else if (SentAttachmentEntry.is(entry)) {
       messages.push(sentAttachmentMessage(entry.id, entry.data));
+    } else if (ChatInputEntry.is(entry)) {
+      const message = entry.model?.find(item => item.role === "user");
+      if (!message) continue;
+      const requestId = inputs.get(entry.id);
+      messages.push({ id: String(entry.id), role: "user", createdAt: message.timestamp,
+        ...(requestId && { requestId }), ...chatInputFields(entry.data) });
     } else if (entry.kind === "pi.user" || entry.kind === "pi.assistant") {
       for (const message of entry.model ?? []) {
         if (message.role !== "user" && message.role !== "assistant") continue;
         const raw = messageText(message.content);
         const requestId = message.role === "user" ? inputs.get(entry.id) : undefined;
-        const { text, attachments } = assistantDelegationInput(requestId) ? { text: visibleInputText(raw, requestId) }
-          : message.role === "user" ? splitAttachments(raw) : { text: raw };
-        if (text.trim() || attachments?.length) messages.push({ id: String(entry.id), role: message.role, content: text,
-          createdAt: message.timestamp, ...(requestId && { requestId }), ...(assistantDelegationInput(requestId) && { delegatedBy: "piko" as const }), ...(attachments && { attachments }) });
+        if (raw.trim()) messages.push({ id: String(entry.id), role: message.role, content: raw,
+          createdAt: message.timestamp, ...(requestId && { requestId }) });
       }
     }
   }
@@ -162,7 +151,7 @@ async function internalEntries(
 }
 
 function visibleEntryMessages(entry: EntryRecord, hidden: ReadonlySet<number>, inputs: ReadonlyMap<number, string>): Message[] {
-  if (hidden.has(entry.id) || (entry.kind !== "pi.user" && entry.kind !== "pi.assistant" && !SentAttachmentEntry.is(entry) && !WidgetEntry.is(entry))) return [];
+  if (hidden.has(entry.id) || (!isChatInputKind(entry.kind) && entry.kind !== "pi.assistant" && !SentAttachmentEntry.is(entry) && !WidgetEntry.is(entry))) return [];
   return projectPiHistory([entry], inputs).messages;
 }
 

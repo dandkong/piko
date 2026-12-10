@@ -30,7 +30,7 @@ export async function attachmentRequest(
       return json(
         {
           id: saved.id,
-          name: saved.id.split("/").at(-1),
+          name: saved.name,
           mime: saved.mime,
           bytes: saved.bytes,
           url: `/api/attachments/${encodeURIComponent(saved.id)}`,
@@ -62,7 +62,7 @@ export async function attachmentRequest(
     const stored = await attachments.read(id);
     if (!stored) return json({ error: "Attachment not found." }, 404);
     if (url.searchParams.get("play") === "1") return audioPreviewResponse(request, stored.bytes, stored.attachment.mime);
-    const name = id.split("/").at(-1)!;
+    const name = stored.attachment.name;
     if (url.searchParams.get("image") === "1") {
       const mime = imagePreviewMime(name);
       if (!mime) return json({ error: "This file type cannot be previewed as an image." }, 415);

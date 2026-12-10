@@ -1,6 +1,7 @@
 import { ROOT_CONVERSATION_ID, type Cursor, type EntryId, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
 import { CHAT_BATCH_MAX_INPUT_CHARS, localDate, type ChatBatchMessage } from "../domain/chat-batch";
-import { assistantDelegationInput, internalInput } from "./input-origin";
+import { internalInput } from "./input-origin";
+import { ChatInputEntry, isChatInputKind } from "./chat-input";
 import { messageText } from "./pi-history";
 import { codePointLength } from "../text";
 
@@ -26,15 +27,16 @@ export async function collectChatBatch(tx: Tx, input: {
 
   const internalUsers = new Set<number>();
   for (const entry of entries) {
-    if (entry.kind !== "pi.user") continue;
+    if (!isChatInputKind(entry.kind)) continue;
     const requestId = bindings.get(entry.id);
-    if (!assistantDelegationInput(requestId) && !await internalInput(tx, requestId, owner)) continue;
+    const delegated = ChatInputEntry.is(entry) && entry.data.source.channel === "delegation";
+    if (!delegated && !await internalInput(tx, requestId, owner)) continue;
     internalUsers.add(entry.id);
   }
 
   const messages: ChatBatchMessage[] = []; let userMessageCount = 0; let chars = 0; let processed = from; let budgetReached = false;
   for (const entry of entries) {
-    if ((entry.kind !== "pi.user" && entry.kind !== "pi.assistant") || internalUsers.has(entry.id)) {
+    if ((!isChatInputKind(entry.kind) && entry.kind !== "pi.assistant") || internalUsers.has(entry.id)) {
       processed = entry.id; continue;
     }
     const parts = (entry.model ?? []).filter(message => message.role === "user" || message.role === "assistant")
@@ -42,7 +44,7 @@ export async function collectChatBatch(tx: Tx, input: {
         content: messageText(message.content).trim() }))
       .filter(message => message.content.length > 0);
     if (!parts.length) { processed = entry.id; continue; }
-    const role = entry.kind === "pi.user" ? "user" : "assistant";
+    const role = isChatInputKind(entry.kind) ? "user" : "assistant";
     const cost = parts.reduce((sum, part) => sum + codePointLength(part.content), 0);
     if (messages.length && chars + cost > CHAT_BATCH_MAX_INPUT_CHARS) { budgetReached = true; break; }
     if (role === "user") userMessageCount++;

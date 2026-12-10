@@ -42,3 +42,20 @@ test("incoming and sent files share text preview rules and separate original dow
     expect(normalImage?.headers.has("content-disposition")).toBe(false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("incoming uploads use a flat UID filename but retain the original download name", async () => {
+  const root = await mkdtemp(join(tmpdir(), "piko-upload-naming-"));
+  try {
+    const store = new AttachmentStore(root);
+    const bytes = Buffer.from("original bytes");
+    const saved = await store.save({ name: "../笔记.MD", bytes });
+    expect(saved.id).toMatch(/^[a-f0-9-]{36}\.md$/);
+    expect(saved.path).toBe(join(root, saved.id));
+    expect((await store.lookup(saved.id))?.name).toBe("笔记.MD");
+    expect(await store.read(saved.id + ".meta.json")).toBeUndefined();
+    const url = `http://localhost/api/attachments/${saved.id}?download=1`;
+    const response = await attachmentRequest(new Request(url), store);
+    expect(response?.headers.get("content-disposition")).toContain("filename*=UTF-8''%E7%AC%94%E8%AE%B0.MD");
+    expect(Buffer.from(await response!.arrayBuffer())).toEqual(bytes);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

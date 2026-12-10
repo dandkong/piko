@@ -3,16 +3,10 @@ import type { InputSource } from "./types";
 
 export const BACKGROUND_REPORT_REQUEST_PREFIX = "piko:subagent-report:";
 export const ASSISTANT_DELEGATION_REQUEST_PREFIX = "piko:assistant-delegation:";
-export const ASSISTANT_DELEGATION_PROMPT_PREFIX = "Piko delegation:\n";
 
 /** Only the runtime can submit a request in this reserved namespace. */
 export function assistantDelegationInput(requestId?: string): boolean {
   return requestId?.startsWith(ASSISTANT_DELEGATION_REQUEST_PREFIX) === true;
-}
-
-export function visibleInputText(text: string, requestId?: string): string {
-  return assistantDelegationInput(requestId) && text.startsWith(ASSISTANT_DELEGATION_PROMPT_PREFIX)
-    ? text.slice(ASSISTANT_DELEGATION_PROMPT_PREFIX.length) : text;
 }
 
 // Provenance and control metadata only; native submissions/tasks remain the execution authority.

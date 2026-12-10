@@ -2,7 +2,7 @@ import type { ConversationStore } from "../../chat/conversations";
 import { CompactionExecutionError, ModelConfigurationError, RuntimeBusyError, type AppRuntime } from "../../runtime/types";
 import { normalizeMessage } from "../../chat/input";
 import { MAX_ATTACHMENTS } from "../../../shared/chat";
-import type { AttachmentStore } from "../../attachments/store";
+import type { AttachmentStore, StoredAttachment } from "../../attachments/store";
 import { telegramErrorCode, type TelegramTransport } from "./api";
 import { withTelegramQuote } from "./quote";
 import { TelegramReply, TELEGRAM_STREAM_INTERVAL_MS } from "./output";
@@ -132,17 +132,17 @@ export class TelegramChannel {
       feedback("暂时无法确认默认模型状态，请稍后重试。");
       return;
     }
-    const paths: string[] = [];
+    const files: StoredAttachment[] = [];
     if (incoming.length) {
       try {
-        for (const item of incoming.slice(0, MAX_ATTACHMENTS)) paths.push((await this.store.save({
-          bytes: await this.api.download(item.fileId), name: item.name, mime: item.mime })).path);
+        for (const item of incoming.slice(0, MAX_ATTACHMENTS)) files.push(await this.store.save({
+          bytes: await this.api.download(item.fileId), name: item.name, mime: item.mime }));
       } catch { feedback("Couldn't read that file. Send it again under 20 MB."); return; }
     }
     let prompt: string;
     try {
-      const normalized = normalizeMessage(text, paths.length > 0);
-      prompt = normalizeMessage(withTelegramQuote(normalized, message.replyText), paths.length > 0);
+      const normalized = normalizeMessage(text, files.length > 0);
+      prompt = normalizeMessage(withTelegramQuote(normalized, message.replyText), files.length > 0);
     } catch {
       feedback("Send a text message or supported attachment.");
       return;
@@ -150,7 +150,7 @@ export class TelegramChannel {
     try {
       await this.outputReady;
       if (!this.accepting) return;
-      await store.submit(prompt, `telegram:${this.identity.botId}:${message.chatId}:${message.messageId}`, { channel: "telegram", botId: this.identity.botId, chatId: message.chatId }, paths);
+      await store.submit(prompt, `telegram:${this.identity.botId}:${message.chatId}:${message.messageId}`, { channel: "telegram", botId: this.identity.botId, chatId: message.chatId }, files);
     } catch (error) {
       if (error instanceof RuntimeBusyError) { feedback("Piko is busy with maintenance. Wait for it to finish, then resend your message."); return; }
       if (error instanceof ModelConfigurationError) {
