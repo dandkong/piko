@@ -84,7 +84,9 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
     const canQuote = showActions && hasContent && !item.id.startsWith("live-");
     const body = (
       <View style={{ gap: 7 }}>
-        {item.delegatedBy === "piko" && <Text style={{ color: colors.muted, fontSize: 12 }}>{t("assistant.delegated")}</Text>}
+        {(item.sender || item.delegatedBy === "piko") && <Text style={{ color: colors.muted, fontSize: 12 }}>
+          {item.sender ? t("assistant.sentBy", { name: item.sender.name }) : t("assistant.delegated")}
+        </Text>}
         <AttachmentList attachments={item.attachments} onPreview={onAttachmentPreview} onDownloadError={onDownloadError} />
         {hasContent && <MarkdownContent content={item.content} quoteSelectable={canQuote} streaming={item.role === "assistant" && item.id.startsWith("live-")} />}
       </View>

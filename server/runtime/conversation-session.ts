@@ -16,6 +16,7 @@ import type { ChatSendMode } from "../../shared/chat";
 import type { WorkspacePaths } from "../workspace";
 import type {
   InputSource,
+  AssistantMessageSource,
   ChatSession,
   SessionEvent,
 } from "./types";
@@ -182,9 +183,9 @@ export class DurableChatSession implements ChatSession {
     return this.submitInput(text, requestId, source, attachments, whenBusy);
   }
 
-  submitDelegation(task: string, requestId: string, fromConversationId: number) {
+  submitAssistantMessage(text: string, requestId: string, source: AssistantMessageSource) {
     if (!assistantDelegationInput(requestId)) throw new Error("Invalid delegation identity.");
-    return this.submitInput(task, requestId, { channel: "delegation", fromConversationId }, [], "followUp");
+    return this.submitInput(text, requestId, source, [], "followUp");
   }
 
   private submitInput(text: string, requestId: string, source: InputSource, attachments: readonly StoredAttachment[], whenBusy: ChatSendMode) {

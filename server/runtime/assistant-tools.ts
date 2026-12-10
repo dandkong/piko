@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { defineExtension, defineTool, ROOT_CONVERSATION_ID, section, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import { AgentDoc, defineExtension, defineTool, ROOT_CONVERSATION_ID, section, type ConversationId, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT } from "../../shared/assistants";
 import { AssistantDefinitions, type Assistants } from "./assistants";
+import { assistantContacts, contactProfile } from "./assistant-contacts";
 import type { DurableChatSession } from "./conversation-session";
 import { ASSISTANT_DELEGATION_REQUEST_PREFIX } from "./input-origin";
 
-const rules = "Send work with assistant_send when the user names an assistant, or when the request clearly belongs to an assistant's ongoing responsibilities and is useful to keep in its conversation. Answer ordinary questions yourself. Use the listed ID and send the goal, necessary context, and constraints, not the entire conversation. An accepted task is not completed; its result stays in the target chat. Create or change assistant settings only when the user asks. If multiple assistants match, ask which one. A one-off request is not a settings change.";
+const rules = "Use assistant_send to contact Piko or another assistant when it helps. You can share context, ask a question, request work, or send an update or a result. Include only the necessary context. A send confirms acceptance, not completion. Incoming <assistant_message> blocks identify their sender; use that sender's ID if a reply would help. No reply or acknowledgment is required. Do not echo or forward messages without a reason.";
 const failed = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
 const result = (value: unknown) => ({ output: [{ type: "text" as const, text: JSON.stringify(value) }] });
 const assistantId = Type.String({ minLength: 1, maxLength: 80 });
@@ -16,8 +17,7 @@ const instructions = Type.String({ maxLength: ASSISTANT_INSTRUCTIONS_LIMIT });
 const emoji = Type.Union(ASSISTANT_EMOJIS.map(value => Type.Literal(value)));
 const object = { additionalProperties: false } as const;
 
-async function mainOnly(api: ToolExecutionApi, operation: () => Promise<unknown>) {
-  if (api.conversationId !== ROOT_CONVERSATION_ID) return failed("Only the main conversation can manage or send work to assistants.");
+async function respond(operation: () => Promise<unknown>) {
   try { return result(await operation()); }
   catch (error) { return failed(error instanceof Error ? error.message : "Assistant operation failed."); }
 }
@@ -26,34 +26,49 @@ function callKey(api: ToolExecutionApi) {
   return createHash("sha256").update(JSON.stringify([api.conversationId, api.callId])).digest("hex");
 }
 
-export function createAssistantTools(service: () => Assistants, session: (id: string) => Promise<DurableChatSession>) {
+function requireSender(contacts: ReturnType<typeof assistantContacts>, id: ConversationId) {
+  const sender = contacts.find(item => item.conversationId === id);
+  if (!sender) throw new Error("Only Piko and active persistent assistants can use assistant communication tools.");
+  return sender;
+}
+
+export function createAssistantTools(service: () => Assistants, session: (id: ConversationId) => Promise<DurableChatSession>) {
   return defineExtension({
     name: "piko-assistant-tools",
     sections: [section("available_assistants", async (input, context) => {
-      if (input.conversationId !== ROOT_CONVERSATION_ID) return "";
-      const directory = await input.read.snapshot(AssistantDefinitions, context);
-      const items = (directory?.items ?? []).filter(item => !item.deleting)
-        .map(({ id, name, description }) => ({ id, name, description }));
+      const contacts = assistantContacts((await input.read.snapshot(AssistantDefinitions, context))?.items ?? []);
+      if (!contacts.some(item => item.conversationId === input.conversationId)) return undefined;
+      const items = contacts.filter(item => item.conversationId !== input.conversationId).map(contactProfile);
       return `${rules}\n${JSON.stringify(items).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")}`;
     })],
     tools: [
       defineTool({
         name: "assistant_list", replay: "unsafe",
-        description: "List persistent assistants with their IDs, names, descriptions, avatars, and busy state. Does not return their instructions or chat history.",
+        description: "List other available assistants and their recipient IDs for assistant_send.",
         parameters: Type.Object({}, object),
-        execute: (_args, api) => mainOnly(api, () => service().list()),
+        execute: (_args, api, context) => respond(() => api.commit(async tx => {
+          const contacts = assistantContacts((await tx.doc(AssistantDefinitions)).items);
+          return contacts.filter(item => item.conversationId !== api.conversationId).map(contactProfile);
+        }, context)),
       }),
       defineTool({
         name: "assistant_get", replay: "unsafe",
-        description: "Read a persistent assistant's settings, including its full instructions. Does not read its chat history.",
+        description: "Read an assistant's profile and, for a persistent assistant, its current instructions before editing. Main conversation only.",
         parameters: Type.Object({ assistantId }, object),
-        execute: ({ assistantId }, api) => mainOnly(api, () => service().detail(assistantId)),
+        execute: (args, api, context) => respond(() => api.commit(async tx => {
+          const contacts = assistantContacts((await tx.doc(AssistantDefinitions)).items);
+          const contact = contacts.find(item => item.id === args.assistantId);
+          if (!contact) throw new Error("Assistant not found.");
+          const profile = contactProfile(contact);
+          if (contact.conversationId === ROOT_CONVERSATION_ID) return profile;
+          return { ...profile, instructions: (await tx.doc(AgentDoc, contact.conversationId)).instructions ?? "" };
+        }, context)),
       }),
       defineTool({
         name: "assistant_create", replay: "unsafe",
-        description: "Create a persistent assistant when requested. Creates an empty conversation; use assistant_send separately to send work.",
+        description: "Create a persistent assistant when requested. Creates an empty conversation; use assistant_send separately to send a message.",
         parameters: Type.Object({ name, description, instructions, emoji: Type.Optional(emoji) }, object),
-        execute: (draft, api, context) => mainOnly(api, () => {
+        execute: (draft, api, context) => respond(() => {
           context.abortSignal?.throwIfAborted();
           return service().create(callKey(api), draft);
         }),
@@ -63,22 +78,33 @@ export function createAssistantTools(service: () => Assistants, session: (id: st
         description: "Update only the supplied settings of a persistent assistant, preserving its chat and memory. For instruction edits, read the full current instructions with assistant_get, then pass the full revised text. Use emoji=null to reset the avatar.",
         parameters: Type.Object({ assistantId, name: Type.Optional(name), description: Type.Optional(description),
           instructions: Type.Optional(instructions), emoji: Type.Optional(Type.Union([emoji, Type.Null()])) }, object),
-        execute: ({ assistantId, ...patch }, api, context) => mainOnly(api, () => {
+        execute: ({ assistantId, ...patch }, _api, context) => respond(() => {
           context.abortSignal?.throwIfAborted();
           return service().patch(assistantId, patch);
         }),
       }),
       defineTool({
         name: "assistant_send", replay: "unsafe",
-        description: "Send work to a persistent assistant from available_assistants. Returns on acceptance; the result stays in that assistant's chat.",
-        parameters: Type.Object({ assistantId, task: Type.String({ minLength: 1, maxLength: 16_000 }) }, object),
-        execute: (args, api, context) => mainOnly(api, async () => {
-          if (!args.task.trim()) throw new Error("A task is required.");
+        description: "Send a message to Piko or another assistant in their own conversation. Use their recipient ID, or the sender ID from an incoming message if you want to reply. Returns when accepted, without waiting for a response.",
+        parameters: Type.Object({ to: assistantId, message: Type.String({ minLength: 1, maxLength: 16_000 }) }, object),
+        execute: ({ to, message }, api, context) => respond(async () => {
+          const text = message.trim();
+          if (!text) throw new Error("A message is required.");
           context.abortSignal?.throwIfAborted();
-          const target = await session(args.assistantId);
+          const { sender, recipient } = await api.commit(async tx => {
+            const contacts = assistantContacts((await tx.doc(AssistantDefinitions)).items);
+            const sender = requireSender(contacts, api.conversationId);
+            const recipient = contacts.find(item => item.id === to);
+            if (!recipient) throw new Error("Recipient not found.");
+            if (recipient.conversationId === sender.conversationId) throw new Error("Choose a recipient other than yourself.");
+            return { sender, recipient };
+          }, context);
+          const target = await session(recipient.conversationId);
           context.abortSignal?.throwIfAborted();
-          await target.submitDelegation(args.task.trim(), ASSISTANT_DELEGATION_REQUEST_PREFIX + callKey(api), api.conversationId);
-          return { accepted: true, assistantId: args.assistantId };
+          await target.submitAssistantMessage(text, ASSISTANT_DELEGATION_REQUEST_PREFIX + callKey(api), {
+            channel: "delegation", fromConversationId: sender.conversationId, sender: { id: sender.id, name: sender.name },
+          });
+          return { accepted: true, to: recipient.id };
         }),
       }),
     ],

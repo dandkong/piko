@@ -11,11 +11,17 @@ type ChatInput = {
 };
 export const ChatInputEntry = defineEntry<ChatInput>("piko.chat-input");
 
+function attribute(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
 /** Persist both the original input and the exact model text at admission. */
 export function prepareChatInput(text: string, source: InputSource, files: readonly StoredAttachment[]) {
   const attachments = files.map(({ id, name, mime }) => ({ id, name, mime }));
   const data: ChatInput = { text, source, attachments };
-  const modelText = source.channel === "delegation" ? `<delegation>\n${text}\n</delegation>` : text;
+  const modelText = source.channel === "delegation"
+    ? `<assistant_message from_id="${attribute(source.sender.id)}" from_name="${attribute(source.sender.name)}">\n${text}\n</assistant_message>`
+    : text;
   return { entry: { kind: ChatInputEntry.kind, data }, content: attachmentPrompt(modelText, files.map(file => file.path)) };
 }
 
@@ -31,10 +37,11 @@ export function prepareBackgroundReport(text: string, fromConversationId: number
   };
 }
 
-export function chatInputFields(data: ChatInput): Pick<Message, "content" | "delegatedBy" | "attachments"> {
+export function chatInputFields(data: ChatInput): Pick<Message, "content" | "delegatedBy" | "sender" | "attachments"> {
+  const sender = data.source.channel === "delegation" ? data.source.sender : undefined;
   return {
     content: data.text,
-    ...(data.source.channel === "delegation" && { delegatedBy: "piko" as const }),
+    ...(sender ? { sender } : data.source.channel === "delegation" ? { delegatedBy: "piko" as const } : {}),
     ...(data.attachments.length && { attachments: data.attachments.map(file => ({
       ...file, url: `/api/attachments/${encodeURIComponent(file.id)}`,
     })) }),

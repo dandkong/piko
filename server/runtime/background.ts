@@ -29,12 +29,13 @@ export function childScope(agent: Agent) {
 
 /** Persistent assistants can delegate temporary work and publish into their own chat. */
 const ASSISTANT_EXTENSIONS = CHILD_EXTENSIONS.filter(name => ![
-  "piko-subagents", "piko-subagent-tools", "piko-sent-attachments", "piko-session-search",
+  "piko-assistant-tools", "piko-subagents", "piko-subagent-tools", "piko-sent-attachments", "piko-session-search",
 ].includes(name));
+const CONTACT_TOOLS = new Set(["assistant_list", "assistant_send"]);
 export function assistantScope(agent: Agent) {
   return {
     extensions: agent.extensions.filter(value => !ASSISTANT_EXTENSIONS.includes(value.name)),
-    tools: [...agent.tools, ...agent.deferred].filter(value => value.name !== "show_widget" && !TASK_TOOL_PREFIXES.some(prefix => value.name.startsWith(prefix))),
+    tools: [...agent.tools, ...agent.deferred].filter(value => value.name !== "show_widget" && (CONTACT_TOOLS.has(value.name) || !TASK_TOOL_PREFIXES.some(prefix => value.name.startsWith(prefix)))),
   };
 }
 

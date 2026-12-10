@@ -151,7 +151,7 @@ class PikoRuntime {
       coding,
       createToolSearchExtension(),
       createWorkspaceResources(this.paths),
-      createAssistantTools(() => this.assistants, id => this.assistantSession(id)),
+      createAssistantTools(() => this.assistants, id => this.session(id)),
       web.extension,
       children.extension,
       createSubagentTools(children, background),

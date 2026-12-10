@@ -2,7 +2,7 @@ import type { StoredAttachment } from "../attachments/store";
 import type { SideChat } from "../../shared/side-chats";
 import type { AssistantDraft, AssistantListItem, AssistantDetail } from "../../shared/assistants";
 import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult } from "../../shared/settings";
-import type { ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
+import type { AssistantMessageSender, ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
 import type { CompactionEvent, CompactionResult, RuntimeDescription, RuntimeSelection } from "../../shared/runtime";
 import type { TaskExecutionDetail, AssistantTask, AssistantTaskCommand, AssistantTaskDetail, AssistantTaskReceipt } from "../../shared/tasks";
 import type { GeneratePost, Post, PostGeneration, PostPage } from "../../shared/posts";
@@ -21,7 +21,8 @@ export type SessionEvent =
 /** A native compaction task was admitted; its lifecycle observer owns the terminal notification. */
 export class CompactionExecutionError extends Error {}
 export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string }
-  | { channel: "delegation"; fromConversationId: number };
+  | AssistantMessageSource;
+export type AssistantMessageSource = { channel: "delegation"; fromConversationId: number; sender: AssistantMessageSender };
 export class RuntimeBusyError extends Error { constructor() { super("Stop the current reply before changing runtime configuration."); } }
 export class StorageDeletionBlocked extends Error { readonly status = 409; }
 export class ModelConfigurationError extends Error {
