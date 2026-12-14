@@ -34,9 +34,6 @@ export type MemoryCurationState = {
   idleSince: number | null;
   activeTaskId: number | null;
   retryAfter: number | null;
-  /** A separate worker may pause after an uncertain file-writing execution. */
-  blocked?: boolean;
-  conversationId?: number;
 };
 export const MemoryCurationDoc = defineDoc<MemoryCurationState>({
   kind: MEMORY_CURATION_KIND, version: 1, scope: "conversation", history: "latest", fork: "initial",
@@ -155,11 +152,11 @@ export class MemoryCurationService {
   private closing = false;
   private readonly timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   constructor(private readonly harness: Harness, private readonly task: CurationTask, private readonly bindings: () => ReadonlyMap<number, string>,
-    private readonly now = Date.now, private readonly document: typeof MemoryCurationDoc = MemoryCurationDoc, private readonly owner = ROOT_CONVERSATION_ID) {}
+    private readonly now = Date.now, private readonly owner = ROOT_CONVERSATION_ID) {}
 
   async start(): Promise<void> {
     await this.harness.commit(async tx => {
-      const state = await tx.doc(this.document, this.owner);
+      const state = await tx.doc(MemoryCurationDoc, this.owner);
       const highWater = await chatHighWater(tx, this.owner);
       const live = await tx.doc(LiveDoc, this.owner);
       const inbox = await tx.doc(InboxDoc, this.owner);
@@ -172,8 +169,6 @@ export class MemoryCurationService {
       if (state.activeTaskId !== null) {
         const active = await tx.task(state.activeTaskId as TaskId);
         if (!active || active.state.status === "terminal") {
-          // A reusable file-writing worker may have stopped without recording a safe outcome.
-          if (this.document !== MemoryCurationDoc) state.blocked = true;
           state.activeTaskId = null;
         }
       }
@@ -188,12 +183,12 @@ export class MemoryCurationService {
 
   async onRunStart(): Promise<void> {
     if (this.closing) return;
-    await this.harness.commit(async tx => { (await tx.doc(this.document, this.owner)).idleSince = null; }, context);
+    await this.harness.commit(async tx => { (await tx.doc(MemoryCurationDoc, this.owner)).idleSince = null; }, context);
   }
   async onRunEnd(): Promise<void> {
     if (this.closing) return;
     await this.harness.commit(async tx => {
-      const state = await tx.doc(this.document, this.owner);
+      const state = await tx.doc(MemoryCurationDoc, this.owner);
       state.idleSince = this.now(); state.retryAfter = null;
     }, context);
   }
@@ -213,12 +208,11 @@ export class MemoryCurationService {
 
   private async schedule(): Promise<"started" | "nothing-new"> {
     const snapshot = await this.harness.commit(async tx => {
-      const state = await tx.doc(this.document, this.owner);
-      if (!state.initialized || state.blocked) return undefined;
+      const state = await tx.doc(MemoryCurationDoc, this.owner);
+      if (!state.initialized) return undefined;
       if (state.activeTaskId !== null) {
         const active = await tx.task(state.activeTaskId as TaskId);
         if (active && active.state.status !== "terminal") return { kind: "active" as const };
-        if (this.document !== MemoryCurationDoc) { state.blocked = true; return undefined; }
         state.activeTaskId = null;
       }
       const live = await tx.doc(LiveDoc, this.owner);
@@ -248,8 +242,8 @@ export class MemoryCurationService {
 
     let result: number | undefined;
     await this.harness.commit(async tx => {
-      const state = await tx.doc(this.document, this.owner);
-      if (this.closing || state.blocked || state.activeTaskId !== null || state.cursor !== snapshot.fromEntryId) return;
+      const state = await tx.doc(MemoryCurationDoc, this.owner);
+      if (this.closing || state.activeTaskId !== null || state.cursor !== snapshot.fromEntryId) return;
       if (this.owner !== ROOT_CONVERSATION_ID && !(await tx.doc(AssistantDefinitions)).items.some(item => item.conversationId === this.owner && !item.deleting)) return;
       const live = await tx.doc(LiveDoc, this.owner);
       const inbox = await tx.doc(InboxDoc, this.owner);

@@ -35,7 +35,7 @@ import {
   MemoryCurationService,
 } from "./memory-curation";
 import { createPikoCodingTools } from "./coding-tools";
-import { createWikiCurationExtension, WikiCurationDoc } from "./wiki-curation";
+import { createWikiCurationExtension, WikiCurationService } from "./wiki-curation";
 import { createSessionSearchTools } from "./session-search-tools";
 import { SideChatError, requireSideChat } from "./side-chats";
 import { SideChats } from "./side-chat-service";
@@ -80,7 +80,7 @@ class PikoRuntime {
   private posts!: PostsService;
   private memoryTask!: ReturnType<typeof createMemoryCurationExtension>["task"];
   private readonly memorySessions = new Map<ConversationId, DurableChatSession>();
-  private wiki?: MemoryCurationService;
+  private wiki?: WikiCurationService;
   private retention?: StorageRetentionService;
   private mcp?: McpManager;
   private main!: DurableChatSession;
@@ -124,15 +124,16 @@ class PikoRuntime {
         }
       },
     });
+    const bindings = (owner: ConversationId) => this.memorySessions.get(owner)?.bindings ?? new Map();
     const memory = createMemoryCurationExtension({
       workspace: this.paths.workspace,
-      bindings: owner => this.memorySessions.get(owner)?.bindings ?? new Map(),
+      bindings,
       background,
       coding,
     });
     this.memoryTask = memory.task;
-    const wiki = createWikiCurationExtension({ workspace: this.paths.workspace,
-      bindings: () => this.main?.bindings ?? new Map(), background, coding });
+    const wiki = createWikiCurationExtension({ workspace: this.paths.workspace, bindings,
+      mainAgent: () => this.main.native.agent(ctx), background, coding });
     const web = createWebTools(env, { settings: settings.tools });
     const sessionSearch = createSessionSearchTools({
       backgroundScope: (api, context) => api.commit(tx => postHistoryScope(tx, api.conversationId), context),
@@ -217,8 +218,7 @@ class PikoRuntime {
         opened.maintenance,
         background,
       );
-      this.wiki = new MemoryCurationService(harness, wiki.task, () => this.main.bindings, undefined, WikiCurationDoc);
-      this.main.attachMemory(this.wiki);
+      this.wiki = new WikiCurationService(harness, wiki.task, bindings);
       await this.tasks.recoverDeletions();
       harness.resume();
       await this.assistants.recoverDeletions();
@@ -277,7 +277,7 @@ class PikoRuntime {
         try {
           await value.init();
           if (id === ROOT_CONVERSATION_ID || assistant && !assistant.deleting) {
-            const memory = new MemoryCurationService(this.harness, this.memoryTask, () => value.bindings, undefined, undefined, id);
+            const memory = new MemoryCurationService(this.harness, this.memoryTask, () => value.bindings, undefined, id);
             value.attachMemory(memory);
             this.memorySessions.set(id, value);
             await memory.start();
@@ -440,7 +440,7 @@ class PikoRuntime {
     this.closing = true;
     this.closed = (async () => {
       for (const session of this.memorySessions.values()) session.stopMemory();
-      this.wiki?.close();
+      await this.wiki?.close();
       try {
         await this.retention?.close();
         await this.posts?.close();

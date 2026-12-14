@@ -124,11 +124,11 @@ export async function openRuntime(
         interrupted.push(id);
     }
     // Apply the no-replay policy before enabling any scheduler or input.
-    const wiki = await harness.snapshot(WikiCurationDoc, ROOT_CONVERSATION_ID, ctx);
-    const recoveryIds = wiki?.conversationId === undefined ? chatIds : [...chatIds, wiki.conversationId as ConversationId];
+    const wiki = await harness.snapshot(WikiCurationDoc, ctx);
+    const recoveryIds = wiki?.conversationId == null ? chatIds : [...chatIds, wiki.conversationId];
     const recovery = await prepareRestart(harness, recoveryIds);
     for (const id of recovery.interruptedIds)
-      if (!interrupted.includes(id)) interrupted.push(id);
+      if (chatIds.includes(id) && !interrupted.includes(id)) interrupted.push(id);
     for (const assistant of assistants) if (!assistant.deleting) ensureAgentMemory(paths.workspace, assistant.id);
     const rootAgent = await root.agent(ctx);
     await harness.commit(async (tx) => {
