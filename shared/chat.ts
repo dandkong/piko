@@ -3,7 +3,7 @@ import type { ActiveCompaction } from "./runtime";
 export type MessageAttachment = { id: string; url: string; mime: string; name?: string };
 export type MessageWidget = { version: 1; html: string };
 export type AssistantMessageSender = { id: string; name: string };
-export type Message = { id: string; role: "user" | "assistant"; content: string; createdAt: number; requestId?: string; delegatedBy?: "piko"; sender?: AssistantMessageSender; attachments?: MessageAttachment[]; widget?: MessageWidget };
+export type Message = { id: string; role: "user" | "assistant"; content: string; createdAt: number; requestId?: string; queuedMode?: ChatSendMode; delegatedBy?: "piko"; sender?: AssistantMessageSender; attachments?: MessageAttachment[]; widget?: MessageWidget };
 export type ChatSendMode = "steer" | "followUp";
 export type SubmissionReceipt = { id: string; requestId?: string; status: "queued" | "placed" | "done" | "unanswered"; error?: string };
 export const CHAT_PAGE_SIZE = 20;

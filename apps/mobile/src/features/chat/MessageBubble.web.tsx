@@ -14,7 +14,7 @@ const replyFootprint = controlSizes.sm + replyGap;
 const maxWidthWithReply = (own: boolean) =>
   `min(${own ? messageBubbleWidth.user : messageBubbleWidth.assistant}, calc(100% - ${replyFootprint}px))` as ViewStyle["maxWidth"];
 
-export function MessageBubble({ children, id, own, onQuote }: MessageBubbleProps) {
+export function MessageBubble({ children, id, own, queuedMode, onQuote }: MessageBubbleProps) {
   const styles = useChatStyles();
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -24,7 +24,7 @@ export function MessageBubble({ children, id, own, onQuote }: MessageBubbleProps
 
   const bubble = <View
     testID={`chat-message-${id}`}
-    style={[styles.bubble, own ? styles.userBubble : styles.assistantBubble, onQuote && { maxWidth: maxWidthWithReply(own) }]}
+    style={[styles.bubble, own ? styles.userBubble : styles.assistantBubble, own && queuedMode && styles.queuedUserBubble, own && queuedMode === "followUp" && styles.followUpBubble, onQuote && { maxWidth: maxWidthWithReply(own) }]}
   >
     {children}
     {onQuote && <div data-testid="chat-message-actions"

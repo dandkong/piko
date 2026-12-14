@@ -663,6 +663,7 @@ export class ConversationView {
             id: `input-${item.id}`,
             role: "user",
             createdAt: 0,
+            queuedMode: item.mode,
             ...(input?.requestId && { requestId: input.requestId }),
             ...fields,
           });

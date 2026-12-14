@@ -35,6 +35,27 @@ import {
   type PendingAttachment,
 } from "./useChatAttachments";
 
+type PendingInput = {
+  id: string;
+  message: string;
+  createdAt: number;
+  attachments: PendingAttachment[];
+  mode: ChatSendMode;
+  anticipateQueue: boolean;
+};
+
+function pendingMessage(input: PendingInput): Message {
+  return {
+    id: `input-${input.id}`,
+    role: "user",
+    content: input.message,
+    createdAt: input.createdAt,
+    requestId: input.id,
+    ...(input.anticipateQueue && { queuedMode: input.mode }),
+    ...(input.attachments.length && { attachments: input.attachments }),
+  };
+}
+
 /** The owner is keyed by conversation ID and stays mounted across switches; network observation is active-only. */
 export function useChat(
   conversationId?: string,
@@ -72,13 +93,7 @@ export function useChat(
   const [executionNotice, setExecutionNotice] = useState<ExecutionNotice>();
   const dismissedExecution = useRef("");
   const mounted = useRef(true);
-  const pending = useRef<{
-    id: string;
-    message: string;
-    createdAt: number;
-    attachments: PendingAttachment[];
-    mode: ChatSendMode;
-  } | null>(null);
+  const pending = useRef<PendingInput | null>(null);
   const sending = useRef(false);
   const submitController = useRef<AbortController | undefined>(undefined);
   const stopId = useRef<string | undefined>(undefined);
@@ -100,17 +115,7 @@ export function useChat(
       return remaining
         ? {
             ...next,
-            messages: [
-              ...next.messages,
-              {
-                id: `input-${remaining.id}`,
-                role: "user",
-                content: remaining.message,
-                createdAt: remaining.createdAt,
-                requestId: remaining.id,
-                ...(remaining.attachments.length && { attachments: remaining.attachments }),
-              },
-            ],
+            messages: [...next.messages, pendingMessage(remaining)],
           }
         : next;
     });
@@ -241,6 +246,7 @@ export function useChat(
               createdAt: Date.now(),
               attachments,
               mode,
+              anticipateQueue: connected && busy,
             };
       if (
         deletedRef.current ||
@@ -268,14 +274,7 @@ export function useChat(
         ...current,
         messages: [
           ...current.messages.filter((item) => item.requestId !== input.id),
-          {
-            id: `input-${input.id}`,
-            role: "user",
-            content: input.message,
-            createdAt: input.createdAt,
-            requestId: input.id,
-            ...(input.attachments.length && { attachments: input.attachments }),
-          },
+          pendingMessage(input),
         ],
       }));
       const controller = new AbortController();
@@ -323,7 +322,7 @@ export function useChat(
         if (mounted.current) setSubmitting(false);
       }
     },
-    [draft, stopping, loading, refresh, attachments, attaching, conversationId, onToast],
+    [draft, stopping, loading, refresh, attachments, attaching, conversationId, onToast, connected, busy],
   );
   const stop = useCallback(async () => {
     if (stopping) return;

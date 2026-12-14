@@ -57,6 +57,17 @@ function createStyles(colors: ThemeColors, stateColors: ThemeStateColors) {
     backgroundColor: colors.blue,
     borderBottomRightRadius: radii.control,
   },
+  queuedUserBubble: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderColor: colors.blue,
+    borderStyle: "solid",
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+  },
+  followUpBubble: {
+    borderStyle: "dashed",
+  },
   assistantBubble: {
     alignSelf: "flex-start",
     maxWidth: messageBubbleWidth.assistant,

@@ -23,7 +23,7 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { AttachmentList } from "./AttachmentList";
 import { useChatStore } from "./ChatProvider";
 import { useChatStyles } from "./styles";
-import { formatTimestamp, shouldShowTimestamp } from "./time-divider";
+import { formatTimestamp, messageDividerTimestamp } from "./time-divider";
 import { useChatScroll } from "./useChatScroll";
 import { ReplyWaitingDots } from "./ReplyWaitingDots";
 import { useReplyWaitingEntrance } from "./useReplyWaitingEntrance";
@@ -78,9 +78,9 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
   const renderMessage = ({ item, index }: ListRenderItemInfo<Message>) => {
     const hasContent = !!item.content.trim();
     if (!hasContent && !item.attachments?.length) return item === lastMessage && hasEmptyAssistant ? waitingBubble : null;
-    const previous = messages[index - 1];
-    const divider = shouldShowTimestamp(previous?.createdAt, item.createdAt)
-      ? <Text accessibilityLabel={t("chat.messageTime")} style={styles.timeDivider}>{formatTimestamp(item.createdAt, Date.now(), language)}</Text> : null;
+    const timestamp = messageDividerTimestamp(messages, index);
+    const divider = timestamp !== undefined
+      ? <Text accessibilityLabel={t("chat.messageTime")} style={styles.timeDivider}>{formatTimestamp(timestamp, Date.now(), language)}</Text> : null;
     const canQuote = showActions && hasContent && !item.id.startsWith("live-");
     const body = (
       <View style={{ gap: 7 }}>
@@ -93,7 +93,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
     );
     return <>
       {divider}
-      <MessageBubble id={item.id} own={item.role === "user"} onQuote={canQuote ? () => quoteMessage(item.content) : undefined}>{body}</MessageBubble>
+      <MessageBubble id={item.id} own={item.role === "user"} queuedMode={item.queuedMode} onQuote={canQuote ? () => quoteMessage(item.content) : undefined}>{body}</MessageBubble>
     </>;
   };
 
