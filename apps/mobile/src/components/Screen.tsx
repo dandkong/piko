@@ -17,9 +17,10 @@ export function Screen({ children, topInset, bottomInset, testID, scrollRef }: {
   </ScrollView>;
 }
 
-export function ScreenHeader({ title, action }: { title: string; action?: ReactNode }) {
+export function ScreenHeader({ title, leading, action }: { title: string; leading?: ReactNode; action?: ReactNode }) {
   const styles = useStyles();
   return <View style={styles.header}>
+    {leading}
     <Text style={styles.title}>{title}</Text>
     <View style={styles.spacer} />
     {action}

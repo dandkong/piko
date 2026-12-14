@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   MoreVertical,
   Play,
@@ -18,7 +20,7 @@ import { Screen, ScreenCard, ScreenHeader } from "../../components/Screen";
 import { rowMenuTrigger, TactileListRow } from "../../components/TactileListRow";
 import { TactilePressable } from "../../components/TactilePressable";
 import { TextButton } from "../../components/TextButton";
-import { MarkdownContent } from "../../components/MarkdownContent";
+import { IconButton } from "../../components/IconButton";
 import type { TaskExecutionPreviewTarget } from "./TaskExecutionPreviewPanel";
 import { useTasks } from "./useTasks";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -48,6 +50,7 @@ type MenuState = { task: AssistantTask; left: number; top: number };
 type TasksScreenProps = {
   topInset: number;
   bottomInset: number;
+  onPreviewPrompt: (prompt: string) => void;
   onPreviewExecution: (target: TaskExecutionPreviewTarget) => void;
   onToast: (message: string) => void;
 };
@@ -58,7 +61,7 @@ export function TasksTab(props: TasksScreenProps & { visible: boolean }) {
   return props.visible ? <TasksView {...props} state={state} /> : null;
 }
 
-function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksScreenProps & { state: ReturnType<typeof useTasks> }) {
+function TasksView({ topInset, bottomInset, onPreviewPrompt, onPreviewExecution, state }: TasksScreenProps & { state: ReturnType<typeof useTasks> }) {
   const { colors } = useTheme();
   const { t, language } = useTranslation();
   const styles = useThemeStyles(createStyles);
@@ -175,11 +178,11 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
     <Screen testID="tasks-screen" topInset={topInset} bottomInset={bottomInset}>
       <ScreenHeader
         title={currentTask?.title ?? t("tasks.title")}
-        action={
+        leading={
           selected ? (
-            <TextButton label={t("tasks.back")} onPress={() => openTask()}>
-              <Text style={styles.backText}>{t("tasks.back")}</Text>
-            </TextButton>
+            <IconButton label={t("tasks.back")} onPress={() => openTask()} variant="plain" size="sm" testID="task-detail-back">
+              <ArrowLeft size={17} strokeWidth={2} color={colors.muted} />
+            </IconButton>
           ) : undefined
         }
       />
@@ -207,7 +210,17 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
       {currentTask && (
         <>
           <ScreenCard>
-            <MarkdownContent content={currentTask.prompt} />
+            <View style={styles.promptHeader}>
+              <Text style={styles.name}>{t("tasks.prompt")}</Text>
+              <TextButton label={t("tasks.viewPrompt")} onPress={() => onPreviewPrompt(currentTask.prompt)}
+                variant="plain" faceStyle={styles.promptAction} testID="task-view-prompt">
+                <Text style={styles.meta}>{t("tasks.viewPrompt")}</Text>
+                <ChevronRight size={14} color={colors.muted} />
+              </TextButton>
+            </View>
+            <Text numberOfLines={3} ellipsizeMode="tail" style={styles.preview} testID="task-prompt-summary">
+              {currentTask.prompt.trim().replace(/\s+/g, " ")}
+            </Text>
             <Text style={styles.meta}>{scheduleLabel(currentTask)}</Text>
           </ScreenCard>
 
@@ -344,7 +357,6 @@ function TasksView({ topInset, bottomInset, onPreviewExecution, state }: TasksSc
 
 function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   return StyleSheet.create({
-  backText: { fontSize: 14, color: colors.text },
   row: { flexDirection: "row", alignItems: "stretch", gap: 0 },
   entryHit: { width: "100%" },
   entry: {
@@ -399,6 +411,8 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   name: { fontSize: 16, fontWeight: "600", color: colors.text },
   meta: { fontSize: 13, color: colors.muted, lineHeight: 20 },
   preview: { fontSize: 14, color: colors.text, lineHeight: 21 },
+  promptHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 4 },
+  promptAction: { minHeight: 28, paddingHorizontal: 4, paddingVertical: 2, gap: 4 },
   entryHeader: {
     flexDirection: "row",
     alignItems: "center",

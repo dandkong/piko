@@ -19,6 +19,7 @@ import { PostsTab } from "../posts/PostsScreen";
 import { PostPreviewPanel } from "../posts/PostPreviewPanel";
 import type { PostSummary } from "../../../../../shared/posts";
 import { TasksTab } from "../tasks/TasksScreen";
+import { ContentPreviewPanel } from "../../components/ContentPreviewPanel";
 import { TaskExecutionPreviewPanel, type TaskExecutionPreviewTarget } from "../tasks/TaskExecutionPreviewPanel";
 import { DesktopSidebar, NavigationDrawer } from "./NavigationDrawer";
 import type { SideChatActions } from "./SideChatList";
@@ -47,6 +48,7 @@ export function MainScreen() {
   const onPostDeleted = useCallback((id: string) => {
     setPostPreview(current => current?.id === id ? undefined : current);
   }, []);
+  const [taskPromptPreview, setTaskPromptPreview] = useState<string>();
   const [executionPreview, setExecutionPreview] = useState<TaskExecutionPreviewTarget>();
   const [toastMessage, setToastMessage] = useState<FeedbackToastMessage>();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -121,6 +123,7 @@ export function MainScreen() {
     setAttachmentPreview(undefined);
     setArtifactPreview(undefined);
     setPostPreview(undefined);
+    setTaskPromptPreview(undefined);
     setExecutionPreview(undefined);
     setTab(value);
     setMenuOpen(false);
@@ -134,6 +137,7 @@ export function MainScreen() {
     setAttachmentPreview(undefined);
     setArtifactPreview(undefined);
     setPostPreview(undefined);
+    setTaskPromptPreview(undefined);
     setExecutionPreview(undefined);
     setVisited((current) =>
       current.includes(id) ? current : [...current, id],
@@ -245,6 +249,9 @@ export function MainScreen() {
           {editingAssistant && <AssistantEditor key={editingAssistant} id={editingAssistant} onClose={() => setEditingAssistant(undefined)} onSaved={a => { setEditingAssistant(undefined); void assistants.refresh(); selectChat(assistantKey(a.id)); }} onDeleted={id => { const key = assistantKey(id); clearUnread(key); setEditingAssistant(undefined); setSelectedId(current => current === key ? undefined : current); setVisited(current => current.filter(value => value !== key)); void assistants.refresh(); }} />}
           <AttachmentPreviewPanel file={attachmentPreview} onClose={() => setAttachmentPreview(undefined)} />
           <PostPreviewPanel post={postPreview} onClose={() => setPostPreview(undefined)} />
+          <ContentPreviewPanel open={taskPromptPreview !== undefined} title={t("tasks.prompt")}
+            closeLabel={t("tasks.closePrompt")} onClose={() => setTaskPromptPreview(undefined)}
+            content={taskPromptPreview ?? ""} format="markdown" testID="task-prompt-preview-panel" />
           <TaskExecutionPreviewPanel target={executionPreview} onClose={() => setExecutionPreview(undefined)} />
           <ArtifactPreviewPanel
             file={artifactPreview}
@@ -292,6 +299,7 @@ export function MainScreen() {
         onArtifactPreview={setArtifactPreview}
         onPostPreview={setPostPreview}
         onPostDeleted={onPostDeleted}
+        onTaskPromptPreview={setTaskPromptPreview}
         onExecutionPreview={setExecutionPreview}
         onToast={showToast}
       />
@@ -354,6 +362,7 @@ function TabPanels({
   onArtifactPreview,
   onPostPreview,
   onPostDeleted,
+  onTaskPromptPreview,
   onExecutionPreview,
   onToast,
 }: {
@@ -364,6 +373,7 @@ function TabPanels({
   onArtifactPreview: (file: ArtifactEntry) => void;
   onPostPreview: (post: PostSummary) => void;
   onPostDeleted: (id: string) => void;
+  onTaskPromptPreview: (prompt: string) => void;
   onExecutionPreview: (target: TaskExecutionPreviewTarget) => void;
   onToast: (message: string, tone?: FeedbackTone) => void;
 }) {
@@ -372,6 +382,6 @@ function TabPanels({
     {visited.includes("Posts") && <PostsTab {...layout} visible={tab === "Posts"} onPreview={onPostPreview}
       onDeleted={onPostDeleted} />}
     {visited.includes("Artifacts") && <ArtifactsTab {...layout} visible={tab === "Artifacts"} onPreview={onArtifactPreview} />}
-    {visited.includes("Tasks") && <TasksTab {...layout} visible={tab === "Tasks"} onPreviewExecution={onExecutionPreview} />}
+    {visited.includes("Tasks") && <TasksTab {...layout} visible={tab === "Tasks"} onPreviewPrompt={onTaskPromptPreview} onPreviewExecution={onExecutionPreview} />}
   </>;
 }
