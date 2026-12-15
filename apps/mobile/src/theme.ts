@@ -204,7 +204,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.style.colorScheme = mode;
     document.documentElement.style.setProperty("--piko-page-background", colors.canvas);
     document.documentElement.style.setProperty("--piko-scrollbar-thumb", colorWithOpacity(colors.muted, 0.42));
-    document.documentElement.style.setProperty("--piko-scrollbar-thumb-hover", colorWithOpacity(colors.muted, 0.68));
     let themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!themeColor) {
       themeColor = document.createElement("meta");

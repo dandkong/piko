@@ -18,13 +18,11 @@
         color-scheme: light dark;
         --piko-page-background: #FCFCFC;
         --piko-scrollbar-thumb: rgba(115, 115, 115, 0.42);
-        --piko-scrollbar-thumb-hover: rgba(115, 115, 115, 0.68);
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --piko-page-background: #0C0C0C;
           --piko-scrollbar-thumb: rgba(163, 163, 163, 0.42);
-          --piko-scrollbar-thumb-hover: rgba(163, 163, 163, 0.68);
         }
       }
       html,
@@ -62,27 +60,14 @@
         opacity: 0;
       }
     </style>
-    <style id="piko-preview-scrollbar">
-      [data-testid="artifact-preview-scroll"] {
+    <style id="piko-scrollbars">
+      /* Style visible scrollbars without overriding views that hide their indicators. */
+      :where(*) {
         scrollbar-width: thin;
         scrollbar-color: var(--piko-scrollbar-thumb) transparent;
+      }
+      [data-testid="artifact-preview-scroll"] {
         scrollbar-gutter: stable;
-      }
-      [data-testid="artifact-preview-scroll"]::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
-      }
-      [data-testid="artifact-preview-scroll"]::-webkit-scrollbar-track {
-        background: transparent;
-      }
-      [data-testid="artifact-preview-scroll"]::-webkit-scrollbar-thumb {
-        background-color: var(--piko-scrollbar-thumb);
-        border: 2px solid transparent;
-        border-radius: 8px;
-        background-clip: content-box;
-      }
-      [data-testid="artifact-preview-scroll"]::-webkit-scrollbar-thumb:hover {
-        background-color: var(--piko-scrollbar-thumb-hover);
       }
     </style>
   </head>
