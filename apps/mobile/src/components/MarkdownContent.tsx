@@ -1,3 +1,5 @@
+import * as Clipboard from "expo-clipboard";
+import { Check, Copy } from "lucide-react-native";
 import { memo, useEffect, useMemo, useState } from "react";
 import { Image, Linking, Platform, ScrollView, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import Markdown, {
@@ -10,6 +12,7 @@ import Markdown, {
 } from "react-native-markdown-renderer";
 import { colorWithOpacity, radii, useTheme, type ThemeColors, type ThemeStateColors } from "../theme";
 import { useTranslation } from "../i18n";
+import { IconButton } from "./IconButton";
 import { authHeaders } from "../api/client";
 import { contentMarkdown, isContentLink, isMarkdownImageUrl, prepareMarkdown } from "./markdown";
 
@@ -76,8 +79,10 @@ const ui = StyleSheet.create({
   // Paragraphs retain spacing between blocks without adding space below a reply.
   content: { marginBottom: -8 },
   code: { marginBottom: 8, backgroundColor: colors.codeSurface, borderRadius: radii.control, overflow: "hidden", maxWidth: "100%" },
-  language: { color: colors.muted, fontSize: 12, paddingHorizontal: 12, paddingTop: 8 },
-  codeContent: { padding: 12 },
+  codeHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 12, paddingRight: 6, paddingTop: 4 },
+  language: { color: colors.muted, fontSize: 12, flex: 1, minWidth: 0 },
+  codeContent: { padding: 12, paddingTop: 4 },
+  copyError: { color: colors.danger, fontSize: 12, paddingHorizontal: 12, paddingBottom: 8 },
   codeText: { color: colors.text, fontFamily: monospace, fontSize: 14, lineHeight: 21 },
   horizontal: { maxWidth: "100%", flexGrow: 0 },
   table: { marginBottom: 8, borderWidth: 1, borderColor: colors.lineStrong, borderRadius: radii.control, overflow: "hidden", backgroundColor: colors.embeddedCard },
@@ -94,6 +99,39 @@ return { body, resolvedMarkdownStyles, ui };
 }
 
 type MarkdownUiStyles = ReturnType<typeof createMarkdownTheme>["ui"];
+
+function MarkdownCode({ node, ui }: { node: ASTNode; ui: MarkdownUiStyles }) {
+  const { colors } = useTheme();
+  const { t } = useTranslation();
+  const [feedback, setFeedback] = useState<"copied" | "failed" | null>(null);
+  const language = node.sourceInfo.trim().split(/\s+/)[0];
+  const code = node.content.replace(/\n$/, "");
+  const copied = feedback === "copied";
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), feedback === "failed" ? 3500 : 1600);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
+  return <View style={ui.code}>
+    <View style={ui.codeHeader}>
+      <Text numberOfLines={1} style={ui.language}>{language}</Text>
+      <IconButton size="sm" variant="plain" label={t(copied ? "common.codeCopied" : "common.copyCode")} onPress={() => {
+        setFeedback(null);
+        void Clipboard.setStringAsync(code).then(
+          ok => setFeedback(ok ? "copied" : "failed"),
+          () => setFeedback("failed"),
+        );
+      }}>
+        {copied ? <Check size={16} color={colors.text} /> : <Copy size={16} color={colors.muted} />}
+      </IconButton>
+    </View>
+    <ScrollView horizontal style={ui.horizontal} contentContainerStyle={ui.codeContent}>
+      <Text selectable style={[ui.codeText, Platform.OS === "web" && { whiteSpace: "pre" } as TextStyle]}>{code}</Text>
+    </ScrollView>
+    {feedback === "failed" && <Text accessibilityRole="alert" style={ui.copyError}>{t("common.copyCodeFailed")}</Text>}
+  </View>;
+}
 
 function MarkdownImage({ source, alt, availableWidth, ui }: { source?: string; alt: string; availableWidth: number; ui: MarkdownUiStyles }) {
   const [aspectRatio, setAspectRatio] = useState(DEFAULT_IMAGE_ASPECT_RATIO);
@@ -139,16 +177,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, streamin
   const [containerWidth, setContainerWidth] = useState(0);
   const source = useMemo(() => prepareMarkdown(content, streaming), [content, streaming]);
   const rules = useMemo<RenderRules>(() => {
-    const code: RenderRules[string] = (node) => (
-      <View key={node.key} style={ui.code}>
-        {!!node.sourceInfo.trim() && <Text style={ui.language}>{node.sourceInfo.trim().split(/\s+/)[0]}</Text>}
-        <ScrollView horizontal style={ui.horizontal} contentContainerStyle={ui.codeContent}>
-          <Text selectable style={[ui.codeText, Platform.OS === "web" && { whiteSpace: "pre" } as TextStyle]}>
-            {node.content.replace(/\n$/, "")}
-          </Text>
-        </ScrollView>
-      </View>
-    );
+    const code: RenderRules[string] = (node) => <MarkdownCode key={node.key} node={node} ui={ui} />;
     const cell: RenderRules[string] = (node, children, parents) => {
       const table = parents.find(parent => parent.type === "table");
       const columns = table ? tableColumnCount(table) : 1;
