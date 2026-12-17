@@ -5,7 +5,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function isConversationActivity(value: unknown): value is ConversationActivity {
-  return record(value) && (value.kind === "idle" || value.kind === "thinking" || value.kind === "replying" ||
+  return record(value) && (value.kind === "idle" && (value.waitingBackground === undefined || value.waitingBackground === true) || value.kind === "thinking" || value.kind === "replying" ||
     value.kind === "tool" && typeof value.name === "string");
 }
 

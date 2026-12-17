@@ -371,7 +371,7 @@ export function useChat(
   const retryLabel = t(operationError?.kind === "stop" ? "chat.retryStop"
     : operationError?.kind === "upload" ? "chat.retryUpload" : operationError?.kind === "send"
       ? pending.current ? "chat.retrySend" : "chat.continueEditing" : "chat.reload");
-  const busyStatus = assistantLiveStatus(activity, language);
+  const activityStatus = assistantLiveStatus(activity, language);
   const status = loading
     ? t("chat.statusConnecting")
     : attaching
@@ -381,9 +381,11 @@ export function useChat(
         : reconnecting
           ? t("chat.reconnecting")
           : busy
-            ? busyStatus
+            ? activity.kind === "idle" ? "" : activityStatus
             : connected
-              ? modelReady || assistantId(conversationId) !== undefined ? "" : t("chat.noModel")
+              ? activity.kind === "idle" && activity.waitingBackground
+                ? activityStatus
+                : modelReady || assistantId(conversationId) !== undefined ? "" : t("chat.noModel")
               : t("chat.waiting");
   return {
     deleted,

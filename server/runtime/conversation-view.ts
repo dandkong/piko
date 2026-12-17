@@ -23,6 +23,8 @@ import type { SessionEvent } from "./types";
 import { summarizeToolArgs } from "./tool-activity";
 import { CompactionObserver } from "./compactions";
 import { ConversationActivityProjection } from "./conversation-activity";
+import { hasWaitingBackground } from "./subagents/waiting";
+import { REPORTER_KIND } from "./subagents/documents";
 import {
   entriesFromTransaction,
   historyPageFromTransaction,
@@ -132,7 +134,8 @@ export class ConversationView {
       );
     const observation = harness.observeCommits({
       advance: (publication) => {
-        let invalidated = false;
+        let invalidated = publication.changes.some(change => change.type === "task" &&
+          change.value.conversationId === conversation.id && change.value.kind === REPORTER_KIND);
         for (const change of publication.changes) {
           if (change.type !== "submission") continue;
           const input = change.value;
@@ -669,16 +672,17 @@ export class ConversationView {
           });
         }
       const recovery = await tx.doc(Recovery, this.conversation.id);
+      const running = !!live.run || inbox.items.some(item => item.mode !== "write");
       return {
         entries,
         inputs,
         hidden,
         page,
-        running:
-          !!live.run || inbox.items.some((item) => item.mode !== "write"),
+        running,
         activity: this.liveActivity.snapshot(
           live,
-          !!live.run || inbox.items.some(item => item.mode !== "write"),
+          running,
+          !running && await hasWaitingBackground(tx, this.conversation.id),
         ),
         queued,
         latest,

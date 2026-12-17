@@ -36,7 +36,8 @@ export class ConversationActivityProjection {
     private readonly argumentsForTool: (callId: string) => unknown = () => undefined,
   ) {}
 
-  snapshot(live: LiveState, busy: boolean): ConversationActivity {
+  snapshot(live: LiveState, busy: boolean, waitingBackground = false): ConversationActivity {
+    if (!busy && waitingBackground) return { kind: "idle", waitingBackground: true };
     const native = activityFromLive(live, busy, this.argumentsForTool);
     if (native.kind !== "thinking") return native;
     return busy && (this.current.kind === "tool" || this.current.kind === "replying")

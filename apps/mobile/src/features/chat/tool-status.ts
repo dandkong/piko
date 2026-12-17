@@ -20,7 +20,7 @@ export function assistantLiveStatus(activity: ConversationActivity, language: La
     case "tool": return `${toolIcon(activity.name)} ${toolActivityLabel(activity.name, language)}${activity.name === "subagent_spawn" && activity.summary ? `: ${activity.summary}` : ""}`;
     case "replying": return translate(language, "activity.replying");
     case "thinking": return translate(language, "activity.thinking");
-    case "idle": return "";
+    case "idle": return activity.waitingBackground ? translate(language, "activity.waitingBackground") : "";
     default: { const exhaustive: never = activity; return exhaustive; }
   }
 }
