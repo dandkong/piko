@@ -66,26 +66,25 @@ API 使用访问密钥保护；远程使用时 HTTP 不加密凭据或内容，�
 
 ## 跨实例互聊
 
-默认关闭。在两套 Piko 的 `piko.json` 中分别加入 `a2a`，例如 NAS 端：
+默认关闭。在两端的 `piko.json` 中分别加入 `peerMessaging`，例如 NAS 端：
 
 ```json
 {
-  "a2a": {
+  "peerMessaging": {
     "enabled": true,
-    "publicUrl": "https://nas.example.net",
     "peers": {
       "pc": {
         "url": "https://pc.example.net",
-        "inboundTokenEnv": "PIKO_A2A_FROM_PC",
-        "outboundTokenEnv": "PIKO_A2A_TO_PC"
+        "inboundTokenEnv": "PIKO_PEER_FROM_PC",
+        "outboundTokenEnv": "PIKO_PEER_TO_PC"
       }
     }
   }
 }
 ```
 
-PC 端把 `publicUrl` 设为自己的可达地址，将 `nas` 配为对端。每对实例随机生成两把不同的密钥（可用 `openssl rand -hex 32`），分别只放在双方私有的 `config/.env` 或进程环境里：**NAS 发出的密钥 = PC 接收的密钥；PC 发出的密钥 = NAS 接收的密钥**。环境变量名须以 `PIKO_A2A_` 开头。不要复用 Piko 登录密钥。修改后重启各自服务；撤销配对时从配置移除对应对端或换密钥。对端名用于保存回信地址和区分重复投递，不要给不同实例复用旧名字。
+PC 端把 `nas` 配为对端，填 NAS 可达地址。每对实例使用两把不同的随机密钥（可用 `openssl rand -hex 32`），只放在两端的私有 `config/.env` 或进程环境中：**NAS 发出的密钥 = PC 接收的密钥；PC 发出的密钥 = NAS 接收的密钥**。环境变量名须以 `PIKO_` 开头，不复用 Piko 登录密钥。撤销配对时移除对应对端或换密钥，再重启服务。对端名用于回信地址和去重，不要给不同实例复用旧名字。
 
-地址必须是可直达的 HTTP(S) 源地址，不含子路径或凭据；建议用私有网络上的 HTTPS，或由受信加密隧道保护 HTTP。接反代时，将 `GET /.well-known/agent-card.json` 和 `POST /a2a/v1` 转给 Piko 并保留 Authorization 请求头。用**出站**密钥获取对端 `/.well-known/agent-card.json` 可不调用模型地检查连通、鉴权和助手列表；未配对不能读取。只配对完全信任的实例：对方能主动唤起你的助手，使用该助手已有的工具，但对端密钥不能登录 App API。
+地址只填 HTTP(S) 源地址，不含子路径或凭据；建议用私有网络上的 HTTPS，或由受信加密隧道保护 HTTP。接反代时，将 `GET /peer/v1/assistants` 和 `POST /peer/v1/messages` 转给 Piko，并保留 Authorization 请求头。用出站密钥访问对端的助手列表可在不调用模型的情况下检查连通和鉴权。对端密钥不能登录 App API；只配对完全信任的实例，因为对方可以主动唤起助手并使用它已有的工具。
 
-传输采用 A2A 1.0 JSON-RPC 的 Agent Card 和 `SendMessage`，定向收件人和发件地址用 Piko 扩展。首版验证目标是 Piko↔Piko，不承诺与其他 A2A 产品互通。使用方式见[跨实例互聊](../features/assistants.md#跨实例互聊)。
+这是 Piko 专用协议，两端都要运行支持它的后端。使用方式见[跨实例互聊](../features/assistants.md#跨实例互聊)。

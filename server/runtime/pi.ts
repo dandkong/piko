@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { assistantContacts, contactProfile } from "./assistant-contacts";
-import { A2ARejected, createA2AClient, type RemoteMessage } from "../channels/a2a/channel";
-import type { A2AConfig } from "../channels/a2a/config";
-import { A2AAlreadyAccepted } from "./a2a-admission";
+import { PeerMessageRejected, createPeerClient, type RemoteMessage } from "../channels/peers/channel";
+import type { PeerConfig } from "../channels/peers/config";
+import { PeerAlreadyAccepted } from "./peer-admission";
 import { ASSISTANT_DELEGATION_REQUEST_PREFIX } from "./input-origin";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { clampThinkingLevel, getSupportedThinkingLevels, type ModelThinkingLevel, type Models } from "@earendil-works/pi-ai";
@@ -99,7 +99,7 @@ class PikoRuntime {
   constructor(
     private readonly paths: WorkspacePaths,
     private readonly models?: Models,
-    private readonly a2a?: A2AConfig,
+    private readonly peerMessaging?: PeerConfig,
   ) { this.settingsStore = new ModelSettingsStore(paths.home); }
 
   async init() {
@@ -159,7 +159,7 @@ class PikoRuntime {
       coding,
       createToolSearchExtension(),
       createWorkspaceResources(this.paths),
-      createAssistantTools(() => this.assistants, id => this.session(id), this.a2a && createA2AClient(this.a2a)),
+      createAssistantTools(() => this.assistants, id => this.session(id), this.peerMessaging && createPeerClient(this.peerMessaging)),
       web.extension,
       children.extension,
       createSubagentTools(children, background),
@@ -310,22 +310,22 @@ class PikoRuntime {
     );
     return this.session(id);
   }
-  async a2aContacts() {
+  async peerContacts() {
     return this.harness.commit(async tx => assistantContacts((await tx.doc(AssistantDefinitions)).items).map(contactProfile), ctx);
   }
-  async receiveA2A(message: RemoteMessage) {
+  async receivePeerMessage(message: RemoteMessage) {
     let target: DurableChatSession;
     try { target = message.to === "piko" ? await this.session() : await this.assistantSession(message.to); }
-    catch (error) { if (error instanceof AssistantError) throw new A2ARejected("Assistant not found."); throw error; }
+    catch (error) { if (error instanceof AssistantError) throw new PeerMessageRejected("Assistant not found."); throw error; }
     const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
     try {
-      await target.submitAssistantMessage(message.text, `${ASSISTANT_DELEGATION_REQUEST_PREFIX}a2a:${hash([message.peer, message.messageId])}`, {
-        channel: "delegation", sender: message.sender, remote: { peer: message.peer, contextId: message.contextId,
-          fingerprint: hash([message.to, message.sender.id, message.contextId, message.text]) },
+      await target.submitAssistantMessage(message.text, `${ASSISTANT_DELEGATION_REQUEST_PREFIX}peer-v1:${hash([message.peer, message.messageId])}`, {
+        channel: "delegation", sender: message.sender, remote: { peer: message.peer,
+          fingerprint: hash([message.to, message.sender.id, message.text]) },
       });
     } catch (error) {
-      if (error instanceof A2AAlreadyAccepted) return;
-      if (error instanceof ModelConfigurationError || error instanceof AssistantError) throw new A2ARejected("Target assistant is not available.");
+      if (error instanceof PeerAlreadyAccepted) return;
+      if (error instanceof ModelConfigurationError || error instanceof AssistantError) throw new PeerMessageRejected("Target assistant is not available.");
       throw error;
     }
   }
@@ -491,14 +491,14 @@ class PikoRuntime {
 
 export function createPiRuntime(
   paths: WorkspacePaths,
-  options: { models?: Models; a2a?: A2AConfig } = {},
+  options: { models?: Models; peerMessaging?: PeerConfig } = {},
 ): AppRuntime {
   let opening: Promise<PikoRuntime> | undefined;
   let closing: Promise<void> | undefined;
   async function get() {
     if (closing) throw new Error("Piko is shutting down.");
     return (opening ??= (async () => {
-      const runtime = new PikoRuntime(paths, options.models, options.a2a);
+      const runtime = new PikoRuntime(paths, options.models, options.peerMessaging);
       await runtime.init();
       return runtime;
     })().catch((error) => {
@@ -516,7 +516,7 @@ export function createPiRuntime(
     return id === undefined ? runtime.session() : runtime.sideSession(id);
   };
   return {
-    a2a: { contacts: async () => (await get()).a2aContacts(), receive: async message => (await get()).receiveA2A(message) },
+    peerMessaging: { contacts: async () => (await get()).peerContacts(), receive: async message => (await get()).receivePeerMessage(message) },
     appEvents: async () => (await get()).events,
     tasks: async () => (await get()).tasksService(),
     posts: async () => (await get()).postsService(),

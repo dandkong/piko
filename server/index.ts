@@ -65,7 +65,7 @@ try {
   logError("runtime.startup_files.failed");
   throw new Error("Cannot prepare attachment or temporary storage.");
 }
-const runtime = createPiRuntime(paths, { a2a: piko.a2a });
+const runtime = createPiRuntime(paths, { peerMessaging: piko.peerMessaging });
 // Telegram and app uploads share one store, outside the workspace; history references these paths.
 const attachments = new AttachmentStore(join(paths.state, "attachments"));
 const artifacts = new ArtifactStore(paths.workspace);
@@ -85,7 +85,7 @@ const server = Bun.serve({
   port: config.port,
   // Leave room for large durable task deletions to compact SQLite before replying.
   idleTimeout: 120,
-  fetch: createApp({ config, runtime, conversations, chats, attachments, artifacts, web, auth, assistantBots, a2a: piko.a2a }),
+  fetch: createApp({ config, runtime, conversations, chats, attachments, artifacts, web, auth, assistantBots, peerMessaging: piko.peerMessaging }),
 });
 
 let telegram: TelegramBot | undefined;

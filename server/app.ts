@@ -1,5 +1,5 @@
-import { createA2AHandler } from "./channels/a2a/channel";
-import type { A2AConfig } from "./channels/a2a/config";
+import { createPeerHandler } from "./channels/peers/channel";
+import type { PeerConfig } from "./channels/peers/config";
 import { APP_EVENTS_PATH } from "../shared/app-events";
 import type { HealthResponse } from "../shared/chat";
 import type { ServerConfig } from "./config";
@@ -38,7 +38,7 @@ export function createApp({
   web,
   auth,
   assistantBots,
-  a2a,
+  peerMessaging,
 }: {
   config: ServerConfig;
   runtime: AppRuntime;
@@ -49,9 +49,9 @@ export function createApp({
   web?: WebHandler;
   auth: ReturnType<typeof createAuth>;
   assistantBots?: AssistantTelegramBots;
-  a2a?: A2AConfig;
+  peerMessaging?: PeerConfig;
 }) {
-  const a2aRequest = createA2AHandler(a2a, runtime.a2a);
+  const peerRequest = createPeerHandler(peerMessaging, runtime.peerMessaging);
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const reply = (response: Response) => auth.allowedOrigin(request) ? withCors(request, response) : response;
@@ -85,8 +85,8 @@ export function createApp({
         }),
       );
     try {
-      const a2aResponse = await a2aRequest(request, url.pathname);
-      if (a2aResponse) return a2aResponse;
+      const peerResponse = await peerRequest(request, url.pathname);
+      if (peerResponse) return peerResponse;
       const authResponse = await auth.handle(request);
       if (authResponse) return finish(authResponse);
       if (request.method === "GET" && url.pathname === APP_EVENTS_PATH)
