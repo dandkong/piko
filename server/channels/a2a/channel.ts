@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { json, readBody, readJsonBody } from "../../http";
 import type { A2AConfig, A2APeer } from "./config";
 
@@ -102,6 +102,44 @@ async function fetchPeer(peer: A2APeer, path: string, signal: AbortSignal | unde
 const responseJson = async (response: Response): Promise<unknown> => JSON.parse(utf8.decode(await readBody(response, 512_000)));
 
 export function createA2AClient(config: A2AConfig) {
+  async function send(to: string, from: A2AContact, text: string, messageId: string, signal?: AbortSignal, retryToken?: string) {
+    const [, peerName, target] = /^a2a:([a-z0-9][a-z0-9-]{0,31}):(.+)$/.exec(to) ?? [];
+    const peer = config.peers.find(item => item.name === peerName);
+    if (!peer || !target || !assistantId.test(target)) return { accepted: false as const, delivery: "not_delivered", to };
+    const retryMac = createHmac("sha256", peer.outboundToken)
+      .update(JSON.stringify(["piko-a2a-retry-v1", config.origin, peer.origin, from.id, to, text, messageId])).digest("hex");
+    const expectedToken = `${messageId}.${retryMac}`;
+    if (retryToken && !timingSafeEqual(digest(retryToken), digest(expectedToken)))
+      throw new Error("Retry must use the token, recipient and text from an unconfirmed send by this assistant.");
+    const notDelivered = () => ({ accepted: false as const, delivery: "not_delivered", to });
+    const unconfirmed = () => ({ accepted: false as const, delivery: "unconfirmed", to, retryToken: expectedToken });
+    signal?.throwIfAborted();
+    // The same pair of assistants shares a context in both directions. It never selects a local conversation.
+    const contextId = hash([`${config.origin}/${from.id}`, `${peer.origin}/${target}`].sort());
+    try {
+      const response = await fetchPeer(peer, RPC_PATH, signal, { jsonrpc: "2.0", id: messageId, method: "SendMessage", params: { message: {
+        messageId, contextId, role: "ROLE_USER", parts: [{ text }], extensions: [ROUTING], metadata: { [ROUTING]: { from: from.id, name: from.name.replace(/[\x00-\x1f\x7f]+/g, " "), to: target } },
+      } } });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return [400, 401, 403, 404, 405, 413, 415].includes(response.status) ? notDelivered() : unconfirmed();
+      }
+      const value = await responseJson(response);
+      if (record(value) && value.jsonrpc === "2.0" && value.id === messageId) {
+        if (record(value.error) && [-32700, -32600, -32601, -32602, -32009].includes(Number(value.error.code)))
+          return notDelivered();
+        if (record(value.result) && record(value.result.message) && value.result.message.role === "ROLE_AGENT" &&
+          value.result.message.contextId === contextId && typeof value.result.message.messageId === "string" &&
+          Array.isArray(value.result.message.parts) && value.result.message.parts.some(part => record(part) && part.text === "Accepted"))
+          return { accepted: true as const, to };
+      }
+    } catch (error) {
+      const e = error as { code?: string; cause?: { code?: string } };
+      if (["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ConnectionRefused"].includes(e.cause?.code ?? e.code ?? ""))
+        return notDelivered();
+    }
+    return unconfirmed();
+  }
   return {
     async discover(signal?: AbortSignal): Promise<{ contacts: A2AContact[]; unavailable: string[] }> {
       const results = await Promise.all(config.peers.map(async peer => {
@@ -120,36 +158,11 @@ export function createA2AClient(config: A2AConfig) {
       }));
       return { contacts: results.flatMap(r => r.contacts ?? []), unavailable: results.flatMap(r => r.unavailable ? [r.unavailable] : []) };
     },
-    async send(to: string, from: A2AContact, text: string, messageId: string, signal?: AbortSignal) {
-      const [, peerName, target] = /^a2a:([a-z0-9][a-z0-9-]{0,31}):(.+)$/.exec(to) ?? [];
-      const peer = config.peers.find(item => item.name === peerName);
-      if (!peer || !target || !assistantId.test(target)) return { accepted: false as const, delivery: "not_delivered", to };
-      signal?.throwIfAborted();
-      // The same pair of assistants shares a context in both directions. It never selects a local conversation.
-      const contextId = hash([`${config.origin}/${from.id}`, `${peer.origin}/${target}`].sort());
-      try {
-        const response = await fetchPeer(peer, RPC_PATH, signal, { jsonrpc: "2.0", id: messageId, method: "SendMessage", params: { message: {
-          messageId, contextId, role: "ROLE_USER", parts: [{ text }], extensions: [ROUTING], metadata: { [ROUTING]: { from: from.id, name: from.name.replace(/[\x00-\x1f\x7f]+/g, " "), to: target } },
-        } } });
-        if (!response.ok) {
-          await response.body?.cancel();
-          return { accepted: false as const, delivery: [400, 401, 403, 404, 405, 413, 415].includes(response.status) ? "not_delivered" : "unconfirmed", to, messageId };
-        }
-        const value = await responseJson(response);
-        if (record(value) && value.jsonrpc === "2.0" && value.id === messageId) {
-          if (record(value.error) && [-32700, -32600, -32601, -32602, -32009].includes(Number(value.error.code)))
-            return { accepted: false as const, delivery: "not_delivered", to, messageId };
-          if (record(value.result) && record(value.result.message) && value.result.message.role === "ROLE_AGENT" &&
-            value.result.message.contextId === contextId && typeof value.result.message.messageId === "string" &&
-            Array.isArray(value.result.message.parts) && value.result.message.parts.some(part => record(part) && part.text === "Accepted"))
-            return { accepted: true as const, to };
-        }
-      } catch (error) {
-        const e = error as { code?: string; cause?: { code?: string } };
-        if (["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ConnectionRefused"].includes(e.cause?.code ?? e.code ?? ""))
-          return { accepted: false as const, delivery: "not_delivered", to, messageId };
-      }
-      return { accepted: false as const, delivery: "unconfirmed", to, messageId };
+    send,
+    retry(to: string, from: A2AContact, text: string, retryToken: string, signal?: AbortSignal) {
+      const match = /^([A-Za-z0-9_:-]{1,128})\.[a-f0-9]{64}$/.exec(retryToken);
+      if (!match?.[1]) throw new Error("Invalid retry token.");
+      return send(to, from, text, match[1], signal, retryToken);
     },
   };
 }
