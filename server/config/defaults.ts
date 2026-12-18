@@ -2,6 +2,7 @@
 export const defaultPikoFile = {
   version: 1,
   agent: { profiles: {} },
+  a2a: { enabled: false },
   channels: { telegram: { enabled: false } },
   tools: { web_search: { enabled: true, providers: ["brave", "exa", "tavily", "deepseek"] }, web_extract: { enabled: true } },
 };

@@ -36,6 +36,7 @@ import { ConversationView, submissionReceipt } from "./conversation-view";
 import { Recovery } from "./conversation-docs";
 import { logInfo, logWarn } from "../logging";
 import { availableModelChoices } from "./settings";
+import { a2aAdmission, A2AAlreadyAccepted } from "./a2a-admission";
 
 /** One conversation's facade; Runtime owns its lifetime and the shared Harness. */
 export class DurableChatSession implements ChatSession {
@@ -193,6 +194,10 @@ export class DurableChatSession implements ChatSession {
       this.control.assertInput();
       const existing = await this.submission(requestId);
       if (existing) {
+        if (source.channel === "delegation" && source.remote) {
+          const fingerprint = source.remote.fingerprint;
+          await this.conversation.commit(async tx => { await a2aAdmission(tx, requestId, fingerprint); }, ctx);
+        }
         logInfo("conversation.input.duplicate", {
           conversationId: String(this.conversation.id),
           channel: source.channel,
@@ -210,8 +215,12 @@ export class DurableChatSession implements ChatSession {
       if (source.channel === "delegation") {
         // Admit before the first table write; reacquire the handle after commit.
         const id = await this.conversation.commit(async tx => {
+          const fingerprint = source.remote?.fingerprint;
+          const remoteAdmission = fingerprint && await a2aAdmission(tx, requestId, fingerprint);
+          if (remoteAdmission && remoteAdmission.fingerprint) throw new A2AAlreadyAccepted();
           const id = await this.conversation.admit(tx, draft);
           await recordOrigin(tx);
+          if (remoteAdmission && fingerprint) remoteAdmission.fingerprint = fingerprint;
           return id;
         }, ctx);
         handle = await this.harness.submission(id, ctx);

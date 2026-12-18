@@ -1,3 +1,5 @@
+import { createA2AHandler } from "./channels/a2a/channel";
+import type { A2AConfig } from "./channels/a2a/config";
 import { APP_EVENTS_PATH } from "../shared/app-events";
 import type { HealthResponse } from "../shared/chat";
 import type { ServerConfig } from "./config";
@@ -36,6 +38,7 @@ export function createApp({
   web,
   auth,
   assistantBots,
+  a2a,
 }: {
   config: ServerConfig;
   runtime: AppRuntime;
@@ -46,7 +49,9 @@ export function createApp({
   web?: WebHandler;
   auth: ReturnType<typeof createAuth>;
   assistantBots?: AssistantTelegramBots;
+  a2a?: A2AConfig;
 }) {
+  const a2aRequest = createA2AHandler(a2a, runtime.a2a);
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const reply = (response: Response) => auth.allowedOrigin(request) ? withCors(request, response) : response;
@@ -80,6 +85,8 @@ export function createApp({
         }),
       );
     try {
+      const a2aResponse = await a2aRequest(request, url.pathname);
+      if (a2aResponse) return a2aResponse;
       const authResponse = await auth.handle(request);
       if (authResponse) return finish(authResponse);
       if (request.method === "GET" && url.pathname === APP_EVENTS_PATH)

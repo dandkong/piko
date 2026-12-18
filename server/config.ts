@@ -5,6 +5,7 @@ import { Compile } from "typebox/compile";
 import { workspacePaths, type WorkspacePaths } from "./workspace";
 import { readConfigEnvironment, readJsonValue } from "./config/files";
 import { defaultPikoFile, defaultDeployment } from "./config/defaults";
+import { a2aSettingsSchema, resolveA2AConfig, type A2AConfig } from "./channels/a2a/config";
 import { object, agentSchema } from "./config/schema";
 
 export type ServerConfig = {
@@ -17,6 +18,7 @@ export type PikoConfig = {
   paths: WorkspacePaths;
   http: ServerConfig;
   tools: WebToolsConfig;
+  a2a?: A2AConfig;
   channels: {
     telegram: { enabled: false } | ({ enabled: true } & TelegramConfig);
   };
@@ -33,6 +35,7 @@ const webSearchTool = object({
 const applicationSchema = object({
   version: Type.Literal(1),
   agent: agentSchema,
+  a2a: a2aSettingsSchema,
   channels: object({
     telegram: object({ enabled: Type.Boolean(), userId: Type.Optional(text) }),
   }),
@@ -136,6 +139,7 @@ export function loadPikoConfig(
     paths: workspacePaths(root, workspace),
     http: { ...defaultServerConfig(), hostname, port },
     tools: settings.tools,
+    a2a: resolveA2AConfig(settings.a2a, env),
     channels: { telegram },
   };
 }

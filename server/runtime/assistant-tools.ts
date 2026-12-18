@@ -1,3 +1,4 @@
+import { ASSISTANT_MESSAGE_LIMIT, type createA2AClient } from "../channels/a2a/channel";
 import { createHash } from "node:crypto";
 import { AgentDoc, defineExtension, defineTool, ROOT_CONVERSATION_ID, section, type ConversationId, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
@@ -32,24 +33,30 @@ function requireSender(contacts: ReturnType<typeof assistantContacts>, id: Conve
   return sender;
 }
 
-export function createAssistantTools(service: () => Assistants, session: (id: ConversationId) => Promise<DurableChatSession>) {
+export function createAssistantTools(service: () => Assistants, session: (id: ConversationId) => Promise<DurableChatSession>, remote?: ReturnType<typeof createA2AClient>) {
   return defineExtension({
     name: "piko-assistant-tools",
     sections: [section("available_assistants", async (input, context) => {
       const contacts = assistantContacts((await input.read.snapshot(AssistantDefinitions, context))?.items ?? []);
       if (!contacts.some(item => item.conversationId === input.conversationId)) return undefined;
       const items = contacts.filter(item => item.conversationId !== input.conversationId).map(contactProfile);
-      return `${rules}\n${JSON.stringify(items).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")}`;
+      return `${rules}${remote ? " Call assistant_list to discover configured remote assistants. Remote messages use the same assistant_send tool; do not retry an unconfirmed delivery as a new message." : ""}\n${JSON.stringify(items).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026")}`;
     })],
     tools: [
       defineTool({
         name: "assistant_list", replay: "unsafe",
         description: "List other available assistants and their recipient IDs for assistant_send.",
         parameters: Type.Object({}, object),
-        execute: (_args, api, context) => respond(() => api.commit(async tx => {
-          const contacts = assistantContacts((await tx.doc(AssistantDefinitions)).items);
-          return contacts.filter(item => item.conversationId !== api.conversationId).map(contactProfile);
-        }, context)),
+        execute: (_args, api, context) => respond(async () => {
+          const local = await api.commit(async tx => {
+            const contacts = assistantContacts((await tx.doc(AssistantDefinitions)).items);
+            requireSender(contacts, api.conversationId);
+            return contacts.filter(item => item.conversationId !== api.conversationId).map(contactProfile);
+          }, context);
+          if (!remote) return local;
+          const { contacts, unavailable } = await remote.discover(context.abortSignal);
+          return { contacts: [...local, ...contacts], unavailablePeers: unavailable };
+        }),
       }),
       defineTool({
         name: "assistant_get", replay: "unsafe",
@@ -85,12 +92,22 @@ export function createAssistantTools(service: () => Assistants, session: (id: Co
       }),
       defineTool({
         name: "assistant_send", replay: "unsafe",
-        description: "Send a message to Piko or another assistant in their own conversation. Use their recipient ID, or the sender ID from an incoming message if you want to reply. Returns when accepted, without waiting for a response.",
-        parameters: Type.Object({ to: assistantId, message: Type.String({ minLength: 1, maxLength: 16_000 }) }, object),
-        execute: ({ to, message }, api, context) => respond(async () => {
+        description: "Send a message to Piko or another assistant in their own conversation. Use their recipient ID, or the sender ID from an incoming message if you want to reply. Returns when accepted, without waiting for a response. For unconfirmed remote delivery, retry only deliberately with the returned messageId as retryMessageId and the same recipient and text.",
+        parameters: Type.Object({ to: assistantId, message: Type.String({ minLength: 1, maxLength: ASSISTANT_MESSAGE_LIMIT }),
+          retryMessageId: Type.Optional(Type.String({ pattern: "^[a-f0-9]{96}$" })) }, object),
+        execute: ({ to, message, retryMessageId }, api, context) => respond(async () => {
           const text = message.trim();
           if (!text) throw new Error("A message is required.");
           context.abortSignal?.throwIfAborted();
+          if (remote && to.startsWith("a2a:")) {
+            const sender = await api.commit(async tx =>
+              requireSender(assistantContacts((await tx.doc(AssistantDefinitions)).items), api.conversationId), context);
+            const prefix = createHash("sha256").update(sender.id).digest("hex").slice(0, 32);
+            if (retryMessageId && !new RegExp(`^${prefix}[a-f0-9]{64}$`).test(retryMessageId)) throw new Error("Retry identity does not belong to this assistant.");
+            const id = retryMessageId ?? prefix + callKey(api);
+            return remote.send(to, contactProfile(sender), text, id, context.abortSignal);
+          }
+          if (retryMessageId) throw new Error("Retry identity is only used for remote messages.");
           const { sender, recipient } = await api.commit(async tx => {
             const contacts = assistantContacts((await tx.doc(AssistantDefinitions)).items);
             const sender = requireSender(contacts, api.conversationId);

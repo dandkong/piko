@@ -22,7 +22,8 @@ export type SessionEvent =
 export class CompactionExecutionError extends Error {}
 export type InputSource = { channel: "app" } | { channel: "telegram"; botId: string; chatId: string }
   | AssistantMessageSource;
-export type AssistantMessageSource = { channel: "delegation"; fromConversationId: number; sender: AssistantMessageSender };
+export type AssistantMessageSource = { channel: "delegation"; sender: AssistantMessageSender;
+  fromConversationId?: number; remote?: { peer: string; contextId: string; fingerprint: string } };
 export class RuntimeBusyError extends Error { constructor() { super("Stop the current reply before changing runtime configuration."); } }
 export class StorageDeletionBlocked extends Error { readonly status = 409; }
 export class ModelConfigurationError extends Error {
@@ -113,6 +114,7 @@ export interface AssistantsRuntime {
 /** The application composition root owns one runtime and its lifecycle. */
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
+  a2a: import("../channels/a2a/channel").A2ARuntime;
   appEvents(): Promise<import("../app-events/hub").AppEventSource>;
   dispose(): Promise<void>;
 }

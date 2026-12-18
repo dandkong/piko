@@ -9,7 +9,7 @@ export class HttpError extends Error {
 
 /** Bound allocation even when Content-Length is missing or false. */
 export async function readBody(
-  request: Request,
+  request: Pick<Request, "headers" | "body">,
   maxBytes: number,
   tooLarge = "Request is too large.",
 ): Promise<Uint8Array> {
