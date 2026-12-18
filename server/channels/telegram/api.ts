@@ -42,6 +42,19 @@ export function telegramErrorCode(error: unknown): string {
   return error instanceof GrammyError ? `API ${error.error_code}` : "network or local error";
 }
 
+/** Classify only known diagnostic patterns; never return the raw SDK description. */
+export function telegramPollingErrorFields(error: unknown) {
+  const telegramCode = telegramErrorCode(error);
+  if (!(error instanceof GrammyError)) return { telegramCode };
+  const apiMethod = ["getMe", "setMyCommands", "deleteWebhook", "getUpdates"].includes(error.method)
+    ? error.method : undefined;
+  const conflict = error.error_code !== 409 ? undefined
+    : /webhook is active/i.test(error.description) ? "webhook_active"
+    : /terminated by other getUpdates request|only one bot instance is running/i.test(error.description) ? "competing_get_updates"
+    : "unknown";
+  return { telegramCode, apiMethod, conflict };
+}
+
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new Error("Telegram stopped.")); return; }

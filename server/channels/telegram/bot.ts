@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import type { ConversationStores } from "../../chat/stores";
-import { TelegramApi, telegramErrorCode } from "./api";
+import { TelegramApi, telegramErrorCode, telegramPollingErrorFields } from "./api";
 import { telegramReplyText } from "./quote";
 import { TelegramChannel, TELEGRAM_COMMANDS, type TelegramRuntime } from "./channel";
 import type { TelegramConfig } from "../../config";
@@ -16,6 +16,7 @@ export class TelegramBot {
   private polling?: Promise<void>;
   private starting?: Promise<void>;
   private stopping = false;
+  private phase: "init" | "set_commands" | "resolve_conversation" | "start_polling" | "polling" = "init";
   constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime,
     private readonly attachments: AttachmentStore, private readonly onExitRequest: () => void, bot?: Bot,
     private readonly onFailure?: () => void, private readonly target?: { id: string; discardQueued?: boolean; onReady?: (username: string) => void }) {
@@ -63,18 +64,22 @@ export class TelegramBot {
     const signal = this.startupController.signal as unknown as typeof this.api.signal;
     await this.bot.init(signal);
     if (this.stopping) return;
-    if (this.target && this.bot.botInfo.has_topics_enabled) throw new Error("Assistant Bot requires ordinary private chats.");
-    await this.bot.api.setMyCommands(TELEGRAM_COMMANDS, {}, signal);
-    if (this.stopping) return;
     const info = this.bot.botInfo;
     const botId = String(info.id);
+    if (this.target && info.has_topics_enabled) throw new Error("Assistant Bot requires ordinary private chats.");
+    this.phase = "set_commands";
+    await this.bot.api.setMyCommands(TELEGRAM_COMMANDS, {}, signal);
+    if (this.stopping) return;
+    this.phase = "resolve_conversation";
     const store = this.target ? await this.conversations.assistant(this.target.id) : this.conversations.main;
     if (this.stopping) return;
     this.channel = new TelegramChannel({ botId, username: info.username!, userId: this.config.userId },
       store, this.runtime, this.api, this.attachments, this.onExitRequest, undefined, this.target);
-    // grammY owns the cursor, webhook removal and persistent polling retries.
+    // grammY owns the cursor, webhook removal and polling retries (except fatal errors such as 409).
+    this.phase = "start_polling";
     this.polling = this.bot.start({ timeout: 5, drop_pending_updates: this.target?.discardQueued, allowed_updates: ["message", "callback_query"],
       onStart: info => {
+        this.phase = "polling";
         if (info.username) this.target?.onReady?.(info.username);
         logInfo("telegram.polling.started", { assistantId: this.target?.id });
       },
@@ -85,7 +90,10 @@ export class TelegramBot {
     if (this.stopping) return;
     this.channel?.stopAccepting();
     // Never log the SDK error itself: its request URL may contain the token.
-    logWarn("telegram.polling.failed", { telegramCode: telegramErrorCode(error), assistantId: this.target?.id });
+    const { telegramCode, apiMethod, conflict } = telegramPollingErrorFields(error);
+    logWarn("telegram.polling.failed", {
+      assistantId: this.target?.id, stage: apiMethod ?? this.phase, telegramCode, conflict,
+    });
     this.onFailure?.();
   }
 
