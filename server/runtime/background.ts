@@ -31,7 +31,7 @@ export function childScope(agent: Agent) {
 const ASSISTANT_EXTENSIONS = CHILD_EXTENSIONS.filter(name => ![
   "piko-assistant-tools", "piko-subagents", "piko-subagent-tools", "piko-sent-attachments", "piko-session-search",
 ].includes(name));
-const CONTACT_TOOLS = new Set(["assistant_list", "assistant_send", "assistant_retry_send"]);
+const CONTACT_TOOLS = new Set(["assistant_list", "assistant_send"]);
 export function assistantScope(agent: Agent) {
   return {
     extensions: agent.extensions.filter(value => !ASSISTANT_EXTENSIONS.includes(value.name)),
