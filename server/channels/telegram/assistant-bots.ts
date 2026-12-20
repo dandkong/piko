@@ -1,11 +1,11 @@
-import { Bot } from "grammy";
+import type { Bot } from "grammy";
 import type { AttachmentStore } from "../../attachments/store";
 import type { ConversationStores } from "../../chat/stores";
 import type { PikoConfig } from "../../config";
 import { HttpError } from "../../http";
 import { logWarn } from "../../logging";
 import type { AppRuntime } from "../../runtime/types";
-import { TelegramBot } from "./bot";
+import { createTelegramBotClient, TelegramBot } from "./bot";
 import { telegramErrorCode } from "./api";
 
 const tokenPattern = /^([1-9]\d*):[A-Za-z0-9_-]{20,}$/;
@@ -21,7 +21,7 @@ export class AssistantTelegramBots {
   constructor(private readonly config: PikoConfig["channels"]["telegram"],
     private readonly chats: ConversationStores, private readonly runtime: AppRuntime, private readonly attachments: AttachmentStore,
     private readonly onExitRequest: () => void,
-    private readonly createBot = (token: string) => new Bot(token, { client: { timeoutSeconds: 6 } })) {}
+    private readonly createBot = createTelegramBotClient) {}
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const next = this.line.then(work);

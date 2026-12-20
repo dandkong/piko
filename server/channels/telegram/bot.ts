@@ -8,6 +8,10 @@ import type { AttachmentStore } from "../../attachments/store";
 import { MAX_ATTACHMENTS } from "../../../shared/chat";
 import { logInfo, logWarn } from "../../logging";
 
+const POLL_TIMEOUT_SECONDS = 5;
+// Leave room for network and proxy latency beyond the server's long poll.
+export const createTelegramBotClient = (token: string) => new Bot(token, { client: { timeoutSeconds: 15 } });
+
 export class TelegramBot {
   private readonly bot: Bot;
   private readonly api: TelegramApi;
@@ -20,7 +24,7 @@ export class TelegramBot {
   constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime,
     private readonly attachments: AttachmentStore, private readonly onExitRequest: () => void, bot?: Bot,
     private readonly onFailure?: () => void, private readonly target?: { id: string; discardQueued?: boolean; onReady?: (username: string) => void }) {
-    this.bot = bot ?? new Bot(config.token, { client: { timeoutSeconds: 10 } });
+    this.bot = bot ?? createTelegramBotClient(config.token);
     this.api = new TelegramApi(this.bot, attachments);
     // A failed update is logged without taking down grammY's polling loop.
     this.bot.catch(error => logWarn("telegram.update.failed", { telegramCode: telegramErrorCode(error.error) }));
@@ -77,7 +81,7 @@ export class TelegramBot {
       store, this.runtime, this.api, this.attachments, this.onExitRequest, undefined, this.target);
     // grammY owns the cursor, webhook removal and polling retries (except fatal errors such as 409).
     this.phase = "start_polling";
-    this.polling = this.bot.start({ timeout: 5, drop_pending_updates: this.target?.discardQueued, allowed_updates: ["message", "callback_query"],
+    this.polling = this.bot.start({ timeout: POLL_TIMEOUT_SECONDS, drop_pending_updates: this.target?.discardQueued, allowed_updates: ["message", "callback_query"],
       onStart: info => {
         this.phase = "polling";
         if (info.username) this.target?.onReady?.(info.username);
