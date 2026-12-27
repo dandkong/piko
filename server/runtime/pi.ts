@@ -58,8 +58,6 @@ import type { ModelProfile } from "../config/schema";
 import { createPostsExtension } from "./posts/generation";
 import { createPostTools } from "./posts/tools";
 import { PostsService } from "./posts/service";
-import { postHistoryScope } from "./posts/documents";
-import { historyAroundPiMessage, searchPiHistory } from "./pi-history";
 import { StorageRetentionService } from "./storage-retention";
 import { AttachmentStore } from "../attachments/store";
 import { createSentAttachmentTools } from "./sent-attachments";
@@ -142,13 +140,7 @@ class PikoRuntime {
     const wiki = createWikiCurationExtension({ workspace: this.paths.workspace, bindings,
       mainAgent: () => this.main.native.agent(ctx), background, coding });
     const web = createWebTools(env, { settings: settings.tools });
-    const sessionSearch = createSessionSearchTools({
-      backgroundScope: (api, context) => api.commit(tx => postHistoryScope(tx, api.conversationId), context),
-      search: async (conversationId, query, limit) =>
-        (await this.session(conversationId)).searchHistory(query, limit),
-      history: async (conversationId, messageId, limit) =>
-        (await this.session(conversationId)).historyAround(messageId, limit),
-    });
+    const sessionSearch = createSessionSearchTools(() => this.storage);
     const postTools = createPostTools();
     const postResearchTools = createPostTools({ includeSearch: false, recentOnlyRead: true });
     const posts = createPostsExtension({ workspace: this.paths.workspace,

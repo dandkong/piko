@@ -109,7 +109,12 @@ export type SessionSearchHit = {
   role: Message["role"];
   timestamp: number;
   snippet: string;
+  matchedTerms: number;
 };
+
+export function compareSearchHits(a: SessionSearchHit, b: SessionSearchHit): number {
+  return b.matchedTerms - a.matchedTerms || b.timestamp - a.timestamp || Number(b.messageId) - Number(a.messageId);
+}
 
 export type SessionHistoryWindow = {
   messages: Pick<Message, "id" | "role" | "content" | "createdAt">[];
@@ -167,7 +172,7 @@ export async function searchPiHistory(
   const terms = [...new Set(query.split(" ").filter(Boolean))];
   if (!terms.length) return { results: [], truncated: false };
 
-  const candidates: { hit: SessionSearchHit; matchedTerms: number }[] = [];
+  const candidates: SessionSearchHit[] = [];
   const hidden = await internalEntries(tx, inputs, conversationId);
   let matches = 0;
   let cursor: Cursor | undefined;
@@ -181,16 +186,15 @@ export async function searchPiHistory(
         const matchedTerms = terms.filter(term => text.includes(term));
         if (!matchedTerms.length) continue;
         matches++;
-        candidates.push({ hit: { messageId: message.id, role: message.role, timestamp: message.createdAt,
-          snippet: searchSnippet(message.content, matchedTerms) }, matchedTerms: matchedTerms.length });
-        candidates.sort((a, b) => b.matchedTerms - a.matchedTerms || b.hit.timestamp - a.hit.timestamp ||
-          Number(b.hit.messageId) - Number(a.hit.messageId));
+        candidates.push({ messageId: message.id, role: message.role, timestamp: message.createdAt,
+          snippet: searchSnippet(message.content, matchedTerms), matchedTerms: matchedTerms.length });
+        candidates.sort(compareSearchHits);
         if (candidates.length > limit) candidates.pop();
       }
     }
     cursor = page.next;
   } while (cursor);
-  return { results: candidates.map(candidate => candidate.hit), truncated: matches > limit };
+  return { results: candidates, truncated: matches > limit };
 }
 
 /** Read a bounded window around a visible message anchor from the native transcript. */

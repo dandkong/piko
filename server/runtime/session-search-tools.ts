@@ -1,29 +1,23 @@
-import type { Context } from "@earendil-works/chord/context";
 import {
   defineExtension,
   defineTool,
+  ROOT_CONVERSATION_ID,
   type ConversationId,
-  type ToolExecutionApi,
+  type Storage,
   type ToolExecutionResult,
+  type Tx,
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
-import type { SessionHistoryWindow, SessionSearchHit } from "./pi-history";
+import { AssistantDefinitions } from "./assistants";
+import { compareSearchHits, historyAroundPiMessage, inputsFromStorage, searchPiHistory, type SessionSearchHit } from "./pi-history";
+import { postHistoryScope } from "./posts/documents";
+import { sideChats } from "./side-chats";
 import { isActiveChat } from "./subagents/delegations";
 
-const SEARCH_DEFAULT_LIMIT = 10;
-const SEARCH_MAX_LIMIT = 25;
-const HISTORY_DEFAULT_LIMIT = 10;
-const HISTORY_MAX_LIMIT = 20;
+const SEARCH_LIMIT = 10;
+const HISTORY_LIMIT = 10;
 
-type HistoryScope = { conversationId: ConversationId };
-type SessionHistoryAccess = {
-  backgroundScope?: (api: ToolExecutionApi, ctx: Context) => Promise<HistoryScope | undefined>;
-  search: (conversationId: ConversationId, query: string, limit: number) => Promise<{
-    results: SessionSearchHit[];
-    truncated: boolean;
-  }>;
-  history: (conversationId: ConversationId, messageId: string, limit: number) => Promise<SessionHistoryWindow | undefined>;
-};
+type SearchHit = SessionSearchHit & { conversationId: string };
 
 function output(value: object): ToolExecutionResult {
   return { output: [{ type: "text", text: JSON.stringify(value) }] };
@@ -33,30 +27,48 @@ function failure(message: string): ToolExecutionResult {
   return { ...output({ status: "error", error: message }), isError: true };
 }
 
-/** Search and read only the transcript selected by the host. */
-export function createSessionSearchTools(access: SessionHistoryAccess) {
-  const scopeFor = async (api: ToolExecutionApi, ctx: Context): Promise<HistoryScope | undefined> =>
-    await api.commit(tx => isActiveChat(tx, api.conversationId), ctx) ? { conversationId: api.conversationId } : access.backgroundScope?.(api, ctx);
+/** Background research keeps its existing main-chat-only grant. */
+async function searchScope(tx: Tx, caller: ConversationId): Promise<ConversationId[] | undefined> {
+  if (!await isActiveChat(tx, caller)) {
+    const grant = await postHistoryScope(tx, caller);
+    return grant ? [grant.conversationId] : undefined;
+  }
+  const assistants = (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting);
+  const sides = (await sideChats(tx)).filter(item => item.archivedAt === null);
+  return [ROOT_CONVERSATION_ID, ...assistants.map(item => item.conversationId as ConversationId),
+    ...sides.map(item => Number(item.id) as ConversationId)];
+}
+
+export function createSessionSearchTools(storage: () => Storage) {
   const sessionsSearch = defineTool({
     name: "sessions_search",
     replay: "unsafe",
     description:
-      "Search visible user and assistant messages in the current conversation or authorized main-chat history. Tool output and attachment contents are not searched. Space-separated keywords match literally (any keyword); more distinct matches rank first, then newer messages. Chinese is not automatically segmented. Use sessions_history to read context around a result.",
+      "Search visible user and assistant messages across authorized local conversations. Tool output and attachment contents are not searched. Space-separated keywords match literally (any keyword); more distinct matches rank first, then newer messages. Chinese is not automatically segmented. Pass a result's conversationId and messageId to sessions_history.",
     parameters: Type.Object({
       query: Type.String({ minLength: 1, maxLength: 4096, description: "Space-separated keywords to search for." }),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: SEARCH_MAX_LIMIT,
-        description: `Maximum results to return (default ${SEARCH_DEFAULT_LIMIT}, max ${SEARCH_MAX_LIMIT}).` })),
     }, { additionalProperties: false }),
     execute: async (args, api, ctx) => {
       const query = args.query.trim();
       if (!query) return failure("query must not be empty.");
-      const scope = await scopeFor(api, ctx);
-      if (!scope) return failure("Session search is not available in this conversation.");
       try {
-        const result = await access.search(scope.conversationId, query, args.limit ?? SEARCH_DEFAULT_LIMIT);
-        return output(result);
+        return await api.commit(async tx => {
+          const scope = await searchScope(tx, api.conversationId);
+          if (!scope) return failure("Session search is not available in this conversation.");
+          const hits: SearchHit[] = [];
+          let truncated = false;
+          for (const id of scope) {
+            const inputs = await inputsFromStorage(storage(), id);
+            const page = await searchPiHistory(tx, inputs, query, SEARCH_LIMIT, id);
+            hits.push(...page.results.map(hit => ({ ...hit, conversationId: String(id) })));
+            hits.sort(compareSearchHits);
+            truncated ||= page.truncated || hits.length > SEARCH_LIMIT;
+            hits.length = Math.min(hits.length, SEARCH_LIMIT);
+          }
+          return output({ results: hits.map(({ matchedTerms: _score, ...hit }) => hit), truncated });
+        }, ctx);
       } catch {
-        return failure("Could not search this conversation's history.");
+        return failure("Could not search conversation history.");
       }
     },
   });
@@ -65,22 +77,28 @@ export function createSessionSearchTools(access: SessionHistoryAccess) {
     name: "sessions_history",
     replay: "unsafe",
     description:
-      "Read visible messages around a sessions_search result. Pass its messageId; use an ID from the returned messages to continue reading. The host selects the conversation.",
+      "Read visible messages around an anchor. Pass the conversationId and messageId from sessions_search. To continue reading the same conversation, keep its conversationId and use a message ID from the returned messages.",
     parameters: Type.Object({
-      messageId: Type.String({ pattern: "^[1-9]\\d*$", description: "Message ID returned by sessions_search or sessions_history, without a prefix." }),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: HISTORY_MAX_LIMIT,
-        description: `Maximum total messages including the anchor (default ${HISTORY_DEFAULT_LIMIT}, max ${HISTORY_MAX_LIMIT}).` })),
+      conversationId: Type.String({ pattern: "^[1-9]\\d*$", description: "Conversation ID returned by sessions_search or sessions_history." }),
+      messageId: Type.String({ pattern: "^[1-9]\\d*$", description: "Message ID returned by sessions_search or sessions_history." }),
     }, { additionalProperties: false }),
     execute: async (args, api, ctx) => {
-      const scope = await scopeFor(api, ctx);
-      if (!scope) return failure("Session history is not available in this conversation.");
       try {
-        const history = await access.history(scope.conversationId, args.messageId, args.limit ?? HISTORY_DEFAULT_LIMIT);
-        return history
-          ? output({ messageId: args.messageId, ...history })
-          : failure("Message not found in visible history for this conversation.");
+        return await api.commit(async tx => {
+          const caller = api.conversationId;
+          const id = Number(args.conversationId) as ConversationId;
+          const allowed = Number.isSafeInteger(id) && (await isActiveChat(tx, caller)
+            ? await isActiveChat(tx, id)
+            : (await postHistoryScope(tx, caller))?.conversationId === id);
+          if (!allowed) return failure("Conversation not found or unavailable to this session.");
+          const inputs = await inputsFromStorage(storage(), id);
+          const history = await historyAroundPiMessage(tx, inputs, args.messageId, HISTORY_LIMIT, id);
+          return history
+            ? output({ conversationId: args.conversationId, messageId: args.messageId, ...history })
+            : failure("Message not found in visible history for this conversation.");
+        }, ctx);
       } catch {
-        return failure("Could not read this conversation's history.");
+        return failure("Could not read conversation history.");
       }
     },
   });
