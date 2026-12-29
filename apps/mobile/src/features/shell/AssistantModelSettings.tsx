@@ -14,12 +14,14 @@ export function AssistantSettingsCard({ id, children }: { id?: string; children:
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const url = id === undefined ? undefined : `/api/assistants/${encodeURIComponent(id)}/model`;
   useEffect(() => {
     if (!url) return;
     let active = true;
     setError("");
+    setNotice("");
     void apiFetch(url, { timeoutMs: 10000 }).then(response => readJson<Snapshot>(response))
       .then(value => { if (active) setSnapshot(value); })
       .catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); });
@@ -27,10 +29,15 @@ export function AssistantSettingsCard({ id, children }: { id?: string; children:
   }, [url, reload]);
   const save = async (change: Partial<Preferences>) => {
     if (!url || busy) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNotice("");
     try {
       const response = await apiFetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change), timeoutMs: 10000 });
-      setSnapshot(await readJson<Snapshot>(response));
+      const next = await readJson<Snapshot>(response);
+      const before = snapshot?.preferences.thinking;
+      const after = next.preferences.thinking;
+      if (change.model !== undefined && before && after && before !== after)
+        setNotice(t("model.thinkingAdjusted", { before: t(`thinking.${before}`), after: t(`thinking.${after}`) }));
+      setSnapshot(next);
     } catch (e) { setError(e instanceof Error ? e.message : t("assistant.saveFailed")); }
     finally { setBusy(false); }
   };
@@ -52,18 +59,22 @@ export function AssistantSettingsCard({ id, children }: { id?: string; children:
       {children}
       {snapshot && preference ? [
         <ModelSettingsDropdown key="model" label={t("model.model")} testID="assistant-model-dropdown" disabled={busy}
-          value={preference.model ? modelLabel(preference.model) : t("assistant.useDefaultValue", { value: modelLabel(snapshot.effective) })}
+          value={preference.model ? modelLabel(preference.model) : t("assistant.useDefault")}
           selected={preference.model ? String(modelIndex) : "default"}
           options={[{ id: "default", label: t("assistant.useDefault") }, ...modelOptions]}
           onSelect={value => { const m = snapshot.availableModels[Number(value)]; void save({ model: value === "default" ? null : { provider: m.provider, model: m.id } }); }} />,
         <ModelSettingsDropdown key="thinking" label={t("model.thinking")} testID="assistant-thinking-dropdown" disabled={busy}
-          value={thinking ? (!levels.includes(thinking) ? t("assistant.unsupportedThinking", { value: thinkingValue, effective: snapshot.effective?.thinking ? t(`thinking.${snapshot.effective.thinking}`) : t("model.notSelected") }) : thinkingValue) : t("assistant.useDefaultValue", { value: thinkingValue })}
+          value={thinking ? (!levels.includes(thinking) ? t("assistant.unsupportedThinking", { value: thinkingValue, effective: snapshot.effective?.thinking ? t(`thinking.${snapshot.effective.thinking}`) : t("model.notSelected") }) : thinkingValue) : t("assistant.useDefault")}
           selected={thinking ?? "default"} options={[{ id: "default", label: t("assistant.useDefault") }, ...levels.map(level => ({ id: level, label: t(`thinking.${level}`) }))]}
           onSelect={value => void save({ thinking: value === "default" ? null : value as ThinkingLevel })} />
       ] : null}
     </SettingsSection>
+    {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {error ? <Text accessibilityLiveRegion="polite" style={styles.error} onPress={!snapshot ? () => setReload(n => n + 1) : undefined}>{error}{!snapshot ? ` · ${t("side.reload")}` : ""}</Text> : null}
   </>;
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({ error: { marginHorizontal: 20, color: colors.danger } });
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
+  notice: { marginHorizontal: 20, color: colors.muted },
+  error: { marginHorizontal: 20, color: colors.danger },
+});

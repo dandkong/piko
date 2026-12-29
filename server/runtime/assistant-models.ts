@@ -1,3 +1,4 @@
+import { compatibleThinking } from "../../shared/thinking";
 import type { ModelSelection, ThinkingLevel } from "../../shared/runtime";
 import type { AssistantModelPreferences, AssistantModelSettings } from "../../shared/settings";
 import { AssistantError, type AssistantRecord } from "./assistants";
@@ -34,6 +35,6 @@ export async function assistantModelSettings(config: WorkspaceModelConfig, recor
   const supported = model ? model.thinkingLevels : [];
   const defaultThinking = mainModel?.thinking ?? "off";
   const requested = preferences.thinking ?? defaultThinking;
-  const thinking = supported.includes(requested) ? requested : supported.includes(defaultThinking) ? defaultThinking : supported[0] ?? "off";
+  const thinking = compatibleThinking(supported, requested);
   return { mainModel, preferences, availableModels, effective: identity && { provider: identity.provider, model: identity.model, thinking } };
 }

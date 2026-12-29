@@ -5,7 +5,7 @@ import type { PeerConfig } from "../channels/peers/config";
 import { PeerAlreadyAccepted } from "./peer-admission";
 import { ASSISTANT_DELEGATION_REQUEST_PREFIX } from "./input-origin";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { clampThinkingLevel, getSupportedThinkingLevels, type ModelThinkingLevel, type Models } from "@earendil-works/pi-ai";
+import { getSupportedThinkingLevels, type ModelThinkingLevel, type Models } from "@earendil-works/pi-ai";
 import {
   createRegistry,
   ROOT_CONVERSATION_ID,
@@ -14,7 +14,8 @@ import {
   type Storage,
 } from "@earendil-works/pi-durable";
 import type { WorkspacePaths } from "../workspace";
-import type { RuntimeSelection } from "../../shared/runtime";
+import { compatibleThinking } from "../../shared/thinking";
+import type { ModelSelection, RuntimeSelection } from "../../shared/runtime";
 import type { AssistantSubagentsRuntime, AppRuntime } from "./types";
 import { ModelConfigurationError, RuntimeBusyError } from "./types";
 import { DurableChatSession } from "./conversation-session";
@@ -53,7 +54,6 @@ import { settingsSnapshot } from "./settings";
 import { assistantModelSettings, readAssistantModelPatch } from "./assistant-models";
 import { ModelSettingsStore, SettingsValidationError } from "../settings/configuration";
 import type { SaveModelSettings } from "../../shared/settings";
-import type { ModelSelection } from "../../shared/runtime";
 import type { ModelProfile } from "../config/schema";
 import { createPostsExtension } from "./posts/generation";
 import { createPostTools } from "./posts/tools";
@@ -368,6 +368,11 @@ class PikoRuntime {
       else if (patch.model) item.model = patch.model;
       if (patch.thinking === null) delete item.thinking;
       else if (patch.thinking !== undefined) item.thinking = patch.thinking;
+      if (item.thinking !== undefined && (patch.model !== undefined || patch.thinking !== undefined)) {
+        const identity = item.model ?? this.config.main;
+        const model = identity && this.config.models.getModel(identity.provider, identity.model);
+        if (model) item.thinking = compatibleThinking(getSupportedThinkingLevels(model), item.thinking);
+      }
     }, ctx);
     const result = await this.assistantModelSettings(id);
     const session = await this.assistantSession(id);
@@ -389,7 +394,16 @@ class PikoRuntime {
     if (!getSupportedThinkingLevels(model).includes(thinking as ModelThinkingLevel))
       throw new SettingsValidationError(`模型 ${selection.provider}/${selection.model} 不支持思考强度 ${thinking}。`);
   }
-  async saveModelSettings(draft: SaveModelSettings) {
+  async saveModelSettings(request: SaveModelSettings) {
+    const normalize = (selection: ModelSelection): ModelSelection => {
+      const model = this.config.models.getModel(selection.provider, selection.model);
+      return model ? { ...selection, thinking: compatibleThinking(getSupportedThinkingLevels(model), selection.thinking) } : selection;
+    };
+    const mainModel = request.mainModel && normalize(request.mainModel);
+    const backgroundModel = request.backgroundModel && normalize(request.backgroundModel);
+    const backgroundThinking = !backgroundModel && mainModel && request.backgroundThinking !== null
+      ? normalize({ ...mainModel, thinking: request.backgroundThinking }).thinking ?? null : null;
+    const draft: SaveModelSettings = { ...request, mainModel, backgroundModel, backgroundThinking };
     const previous = await this.settingsStore.snapshot();
     const mainChanged = JSON.stringify(previous.mainModel) !== JSON.stringify(draft.mainModel);
     await this.settingsStore.save(draft, async candidate => {
@@ -442,15 +456,13 @@ class PikoRuntime {
       : current && { provider: current.provider, model: current.model, thinking: selection.thinking };
     if (!requested) throw new SettingsValidationError("尚未选择默认模型，请从设置中选择模型后再调整思考强度。");
     const model = await requireAvailableModel(this.config.models, requested);
-    const thinking = requested.thinking ?? clampThinkingLevel(model, current?.thinking ?? "off");
+    const thinking = requested.thinking ?? current?.thinking ?? "off";
     const snapshot = await this.settingsStore.snapshot();
     await this.saveModelSettings({
       baseRevision: snapshot.revision,
       mainModel: { provider: model.provider, model: model.id, thinking },
       backgroundModel: snapshot.backgroundModel,
-      backgroundThinking: snapshot.backgroundThinking &&
-        getSupportedThinkingLevels(model).includes(snapshot.backgroundThinking as ModelThinkingLevel)
-        ? snapshot.backgroundThinking : null,
+      backgroundThinking: snapshot.backgroundThinking,
     });
   }
   close(): Promise<void> {

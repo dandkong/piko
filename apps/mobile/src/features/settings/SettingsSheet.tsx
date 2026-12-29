@@ -67,6 +67,16 @@ export function SettingsSheet({ open, onClose, onToast }: {
             : result.snapshot;
           desired.current = next;
           setData(next);
+          for (const [oldModel, newModel] of [
+            [base.mainModel, result.snapshot.mainModel],
+            [base.backgroundModel, result.snapshot.backgroundModel],
+          ] as const) {
+            if (oldModel?.thinking && newModel?.thinking && oldModel.thinking !== newModel.thinking &&
+              (oldModel.provider !== newModel.provider || oldModel.model !== newModel.model)) {
+              onToast(t("model.thinkingAdjusted", { before: t(`thinking.${oldModel.thinking}`), after: t(`thinking.${newModel.thinking}`) }));
+              break;
+            }
+          }
         } catch (cause) {
           queuedDraft.current = undefined;
           desired.current = confirmed.current;

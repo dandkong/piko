@@ -1,5 +1,6 @@
 import { useMemo, type ComponentRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { compatibleThinking } from "../../../../../shared/thinking";
 import type { ModelSelection, ThinkingLevel } from "../../../../../shared/runtime";
 import type { ModelSettingsSnapshot } from "../../../../../shared/settings";
 import { AppScrollView } from "../../components/AppScrollView";
@@ -23,16 +24,9 @@ function modelLabel(selection: ModelSelection | null, models: ModelSettingsSnaps
   return model ? `${model.name} · ${model.provider}` : `${selection.provider} / ${selection.model}`;
 }
 
-function defaultThinking(model: ModelInfo, preferred?: ThinkingLevel) {
-  return preferred && model.thinkingLevels.includes(preferred)
-    ? preferred
-    : model.thinkingLevels.includes("off") ? "off" : model.thinkingLevels[0] ?? "off";
-}
-
-function ModelDropdown({ role, selection, mainModel, models, disabled, onSelect }: {
+function ModelDropdown({ role, selection, models, disabled, onSelect }: {
   role: Role;
   selection: ModelSelection | null;
-  mainModel: ModelSelection | null;
   models: ModelSettingsSnapshot["availableModels"];
   disabled: boolean;
   onSelect: (selection: ModelSelection | null) => void;
@@ -42,7 +36,7 @@ function ModelDropdown({ role, selection, mainModel, models, disabled, onSelect 
   const followsMain = role === "background" && selection === null;
   const title = t(role === "main" ? "model.main" : "model.background");
   const value = followsMain
-    ? mainModel ? t("model.followValue", { value: modelLabel(mainModel, models, t("model.notSelected")) }) : t("model.followMissing")
+    ? t("model.follow")
     : modelLabel(selection, models, t("model.notSelected"));
   const menuOptions = useMemo(() => [
     ...(role === "background" ? [{ id: "follow-main", label: t("model.follow"), selection: null as ModelSelection | null }] : []),
@@ -58,22 +52,24 @@ function ModelDropdown({ role, selection, mainModel, models, disabled, onSelect 
     onSelect={id => { const option = menuOptions.find(option => option.id === id); if (option) onSelect(option.selection); }} />;
 }
 
-function ThinkingDropdown({ role, model, selected, onSelect }: {
+function ThinkingDropdown({ role, model, selected, canFollow, onSelect }: {
   role: Role;
   model?: ModelInfo;
-  selected?: ThinkingLevel;
-  onSelect: (level: ThinkingLevel) => void;
+  selected?: ThinkingLevel | null;
+  canFollow?: boolean;
+  onSelect: (level: ThinkingLevel | null) => void;
 }) {
   const { t } = useTranslation();
   const levels = model?.thinkingLevels ?? [];
   const selectedLevel = selected && levels.includes(selected) ? selected : levels[0];
   const title = t("model.thinkingTitle", { value: t(role === "main" ? "model.main" : "model.background") });
-  const value = !model ? t("model.chooseFirst") : !levels.length ? t("model.noOptions") : selectedLevel ? t(`thinking.${selectedLevel}`) : t("model.chooseThinking");
+  const follows = canFollow && selected === null;
+  const value = follows ? t("assistant.useDefault") : !model ? t("model.chooseFirst") : !levels.length ? t("model.noOptions") : selectedLevel ? t(`thinking.${selectedLevel}`) : t("model.chooseThinking");
   return <ModelSettingsDropdown label={t("model.thinking")} title={title} value={value}
     testID={`${role}-thinking-dropdown`} optionPrefix={`${role}-thinking-option`} closeLabel={t("model.closeThinking")}
-    disabled={!model || !levels.length} selected={selectedLevel ?? ""}
-    options={levels.map(level => ({ id: level, label: t(`thinking.${level}`) }))}
-    onSelect={id => onSelect(id as ThinkingLevel)} />;
+    disabled={!canFollow && (!model || !levels.length)} selected={follows ? "default" : selectedLevel ?? ""}
+    options={[...(canFollow ? [{ id: "default", label: t("assistant.useDefault") }] : []), ...levels.map(level => ({ id: level, label: t(`thinking.${level}`) }))]}
+    onSelect={id => onSelect(id === "default" ? null : id as ThinkingLevel)} />;
 }
 
 export function SettingsModelsEditor({ snapshot, onChange }: {
@@ -86,17 +82,17 @@ export function SettingsModelsEditor({ snapshot, onChange }: {
   const explicitBackground = snapshot.backgroundModel;
   const effectiveBackground = explicitBackground ?? snapshot.mainModel;
   const backgroundInfo = selectedInfo(effectiveBackground, snapshot.availableModels);
-  const mainThinking = mainInfo ? defaultThinking(mainInfo, snapshot.mainModel?.thinking) : undefined;
+  const mainThinking = mainInfo ? compatibleThinking(mainInfo.thinkingLevels, snapshot.mainModel?.thinking) : undefined;
   const backgroundThinking = backgroundInfo
-    ? defaultThinking(backgroundInfo, explicitBackground?.thinking ?? snapshot.backgroundThinking ?? snapshot.mainModel?.thinking)
+    ? compatibleThinking(backgroundInfo.thinkingLevels, explicitBackground?.thinking ?? snapshot.backgroundThinking ?? snapshot.mainModel?.thinking)
     : undefined;
 
   const selectModel = (role: Role, model: ModelInfo | null) => {
     if (role === "main") {
       if (!model) return;
-      const mainModel = { provider: model.provider, model: model.id, thinking: defaultThinking(model, mainThinking) };
-      const nextBackgroundThinking = !snapshot.backgroundModel && snapshot.backgroundThinking &&
-        !model.thinkingLevels.includes(snapshot.backgroundThinking) ? null : snapshot.backgroundThinking;
+      const mainModel = { provider: model.provider, model: model.id, thinking: compatibleThinking(model.thinkingLevels, mainThinking) };
+      const nextBackgroundThinking = !snapshot.backgroundModel && snapshot.backgroundThinking !== null
+        ? compatibleThinking(model.thinkingLevels, snapshot.backgroundThinking) : snapshot.backgroundThinking;
       onChange(mainModel, snapshot.backgroundModel, nextBackgroundThinking);
       return;
     }
@@ -104,26 +100,27 @@ export function SettingsModelsEditor({ snapshot, onChange }: {
       onChange(snapshot.mainModel, null, null);
       return;
     }
-    const thinking = defaultThinking(model, backgroundThinking);
+    const thinking = compatibleThinking(model.thinkingLevels, backgroundThinking);
     onChange(snapshot.mainModel, { provider: model.provider, model: model.id, thinking }, null);
   };
 
-  const selectThinking = (role: Role, thinking: ThinkingLevel) => {
-    if (role === "main" && snapshot.mainModel)
+  const selectThinking = (role: Role, thinking: ThinkingLevel | null) => {
+    if (role === "main" && snapshot.mainModel && thinking !== null)
       onChange({ ...snapshot.mainModel, thinking }, snapshot.backgroundModel, snapshot.backgroundThinking);
     else if (role === "background") {
-      if (snapshot.backgroundModel)
-        onChange(snapshot.mainModel, { ...snapshot.backgroundModel, thinking }, null);
+      if (snapshot.backgroundModel) {
+        if (thinking !== null) onChange(snapshot.mainModel, { ...snapshot.backgroundModel, thinking }, null);
+      }
       else onChange(snapshot.mainModel, null, thinking);
     }
   };
 
   return <View style={styles.content} testID="settings-home">
-    <ModelSection title={t("model.main")} role="main" selection={snapshot.mainModel} mainModel={snapshot.mainModel}
+    <ModelSection title={t("model.main")} role="main" selection={snapshot.mainModel}
       models={snapshot.availableModels} model={mainInfo} thinking={mainThinking}
       onModel={model => selectModel("main", model)} onThinking={thinking => selectThinking("main", thinking)} />
-    <ModelSection title={t("model.background")} role="background" selection={explicitBackground} mainModel={snapshot.mainModel}
-      models={snapshot.availableModels} model={backgroundInfo} thinking={backgroundThinking}
+    <ModelSection title={t("model.background")} role="background" selection={explicitBackground}
+      models={snapshot.availableModels} model={backgroundInfo} canFollow={!explicitBackground} thinking={!explicitBackground && snapshot.backgroundThinking === null ? null : backgroundThinking}
       onModel={model => selectModel("background", model)} onThinking={thinking => selectThinking("background", thinking)} />
     {!snapshot.availableModels.length ? <Text style={styles.notice}>
       {t("model.empty")}
@@ -131,23 +128,23 @@ export function SettingsModelsEditor({ snapshot, onChange }: {
   </View>;
 }
 
-function ModelSection({ title, role, selection, mainModel, models, model, thinking, onModel, onThinking }: {
+function ModelSection({ title, role, selection, models, model, thinking, canFollow, onModel, onThinking }: {
   title: string;
   role: Role;
   selection: ModelSelection | null;
-  mainModel: ModelSelection | null;
   models: ModelSettingsSnapshot["availableModels"];
   model?: ModelInfo;
-  thinking?: ThinkingLevel;
+  thinking?: ThinkingLevel | null;
+  canFollow?: boolean;
   onModel: (model: ModelInfo | null) => void;
-  onThinking: (thinking: ThinkingLevel) => void;
+  onThinking: (thinking: ThinkingLevel | null) => void;
 }) {
   const styles = useStyles();
   const { t } = useTranslation();
   return <SettingsSection title={title} testID={`${role}-model-section`}>
-    <ModelDropdown role={role} selection={selection} mainModel={mainModel} models={models} disabled={role === "main" && models.length === 0}
+    <ModelDropdown role={role} selection={selection} models={models} disabled={role === "main" && models.length === 0}
       onSelect={value => onModel(value ? models.find(model => model.provider === value.provider && model.id === value.model) ?? null : null)} />
-    <ThinkingDropdown role={role} model={model} selected={thinking} onSelect={onThinking} />
+    <ThinkingDropdown role={role} model={model} selected={thinking} canFollow={canFollow} onSelect={onThinking} />
   </SettingsSection>;
 }
 

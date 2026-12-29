@@ -39,7 +39,7 @@ PIKO_HOME/config/
 }
 ```
 
-后台角色未配置时动态跟随主模型；Telegram 默认关闭，启用时须设置数字 `userId`。搜索后端按配置顺序选择有凭据的供应商。MCP 单独配置，见 [MCP 工具](../features/mcp.md)。
+切换模型时，原思考档不兼容就取最近的更高档，没有更高档就取最高可用档，并保存适配后的档。后台角色未配置时动态跟随主模型；Telegram 默认关闭，启用时须设置数字 `userId`。搜索后端按配置顺序选择有凭据的供应商。MCP 单独配置，见 [MCP 工具](../features/mcp.md)。
 
 模型供应商可在 `models.json` 使用 `providers.<id>.apiKey` 或通过 `auth.json` 提供凭据；`keyless` 与 apiKey 互斥。`headersEnv` 保存 header 对应的环境变量名，不保存值；不要把凭据放在 URL 中。模型字段和示例见[Agent 运行时](agent-runtime.md)。
 

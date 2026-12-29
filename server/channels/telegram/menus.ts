@@ -28,7 +28,10 @@ export class TelegramMenus {
   constructor(private readonly store: ConversationStore, private readonly runtime: Pick<ConversationRuntime, "describe" | "configure"> & Pick<SettingsRuntime, "settings">, private readonly api: TelegramTransport, private readonly assistant?: AssistantModels) {}
 
   private async describe(): Promise<Description> {
-    if (!this.assistant) return this.runtime.describe();
+    if (!this.assistant) {
+      const [description, settings] = await Promise.all([this.runtime.describe(), this.runtime.settings()]);
+      return { ...description, selection: settings.mainModel ?? description.selection };
+    }
     const [description, settings] = await Promise.all([this.runtime.describe(), this.assistant.read()]);
     return { ...description, selection: settings.effective ?? undefined, preferences: settings.preferences, models: settings.availableModels };
   }
@@ -57,7 +60,7 @@ export class TelegramMenus {
       const model = description.models.find(item => item.provider === selected?.provider && item.id === selected?.model);
       text = `${selectionText(description)}\n\nChoose thinking level:`;
       const levels = model?.thinkingLevels ?? [];
-      buttons = !levels.length || (levels.length === 1 && !this.assistant) ? [] : rows(levels.map((level, index) => ({
+      buttons = levels.length <= 1 ? [] : rows(levels.map((level, index) => ({
         text: `${level}${level === (description.preferences ? description.preferences.thinking : selected?.thinking ?? "off") ? " ✓" : ""}`, callbackData: data(`think:${index}`),
       })), 3);
       if (!model) text = `${selectionText(description)}\n\nChoose a model with /models first.`;
@@ -128,6 +131,7 @@ export class TelegramMenus {
     menu.working = true;
     let applied = false;
     let deferred = false;
+    let previousThinking: NonNullable<Description["selection"]>["thinking"];
     const action = match![2];
     const setting = menu.kind === "thinking" ? "thinking" : "model";
     try {
@@ -156,8 +160,9 @@ export class TelegramMenus {
       const parts = action.split(":");
       const index = Number(parts[1]);
       const providersPage = parts[0] === "model" ? Number.parseInt(parts[3]!, 36) : 0;
-      const description = await this.store.changeRuntime(async () => {
+      const description = await this.store.changeRuntime<Description>(async () => {
         const current = await this.describe();
+        previousThinking = current.selection?.thinking;
         if (action === "default") {
           if (!this.assistant) throw new TelegramMenuError("This setting has no default.");
           await this.assistant.save(setting === "model" ? { model: null } : { thinking: null });
@@ -179,38 +184,38 @@ export class TelegramMenus {
           else await this.runtime.configure({ thinking });
         }
         applied = true;
-        if (this.assistant) return this.describe();
         const active = await this.runtime.describe();
-        const settings = await this.runtime.settings();
-        const selected = settings.mainModel;
-        const activeSelection = active.selection;
-        deferred = !!selected && (!activeSelection || activeSelection.provider !== selected.provider || activeSelection.model !== selected.model ||
-          (activeSelection.thinking ?? "off") !== (selected.thinking ?? "off"));
-        return { ...active, selection: selected ?? active.selection };
+        const assistantSettings = await this.assistant?.read();
+        const selected = assistantSettings ? assistantSettings.effective : (await this.runtime.settings()).mainModel;
+        deferred = !!selected && (!sameModel(active.selection, selected) ||
+          (active.selection?.thinking ?? "off") !== (selected.thinking ?? "off"));
+        return assistantSettings
+          ? { ...active, selection: selected ?? undefined, preferences: assistantSettings.preferences, models: assistantSettings.availableModels }
+          : { ...active, selection: selected ?? active.selection };
       });
       menu.description = { ...menu.description, selection: description.selection, preferences: description.preferences };
-      if (this.assistant) {
-        await this.edit(menu, this.view(menu, undefined, providersPage));
-        await this.api.answerCallback(callback.callbackId, "Saved for this assistant.");
-        return;
-      }
+      const selected = description.selection;
+      const model = description.models.find(model => sameModel({ provider: model.provider, model: model.id }, selected));
+      const offerThinking = setting === "model" && (model?.thinkingLevels.length ?? 0) > 1;
+      const timing = deferred ? " It will apply after the current reply." : "";
       if (menu.kind === "thinking") {
-        await this.edit(menu, this.view(menu));
-        await this.api.answerCallback(callback.callbackId, deferred
-          ? "Saved. It will apply after the current reply."
-          : `Thinking set to ${description.selection?.thinking ?? "off"}`);
+        const view = this.view(menu);
+        await this.edit(menu, { ...view, text: deferred ? `${view.text}\n\nSaved.${timing}` : view.text });
+        const level = selected?.thinking ?? "off";
+        await this.api.answerCallback(callback.callbackId, action === "default"
+          ? `Using default thinking (${level}).${timing}`
+          : `Thinking set to ${level}.${timing}`);
       } else {
-        const selected = description.selection!;
-        const model = description.models.find(model => sameModel({ provider: model.provider, model: model.id }, selected));
-        const adjustable = (model?.thinkingLevels.length ?? 0) > 1;
-        await this.edit(menu, { text: `${deferred ? "Default model saved; it will apply after the current reply:" : "Selected model:"}\n${selectionText(description)}${adjustable ? "\n\nUse /thinking to adjust its thinking level." : ""}`,
+        const adjusted = previousThinking && selected?.thinking && previousThinking !== selected.thinking
+          ? `\nThinking adjusted: ${previousThinking} → ${selected.thinking}.` : "";
+        await this.edit(menu, { text: `${deferred ? `Model saved.${timing}` : "Selected model:"}\n${selectionText(description)}${adjusted}${offerThinking ? "\n\nUse /thinking to adjust its thinking level." : ""}`,
           buttons: [[{ text: "Back to providers", callbackData: `p:${menu.token}:providers:${providersPage.toString(36)}` }]] });
-        await this.api.answerCallback(callback.callbackId, deferred
-          ? "Default model saved. It will apply after the current reply."
-          : `Default model set to ${model?.name ?? selected.model}`);
-        // Keep model navigation available while offering the actual supported, clamped thinking level.
-        if (adjustable) await this.open(callback, "thinking", description);
+        const label = singleLine(model?.name ?? selected?.model ?? "none", TELEGRAM_BUTTON_LABEL_LIMIT) ?? "none";
+        await this.api.answerCallback(callback.callbackId, action === "default"
+          ? `Using default model (${label}).${timing}`
+          : `Model set to ${label}.${timing}`);
       }
+      if (offerThinking) await this.open(callback, "thinking", description);
     } catch (error) {
       if (error instanceof TelegramMenuError) throw error;
       if (error instanceof RuntimeBusyError) throw new TelegramMenuError("Piko is busy. Try again later.");
