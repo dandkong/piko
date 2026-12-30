@@ -1,4 +1,4 @@
-import type { AssistantAvatarId } from "../../../../../shared/assistants";
+import { MAIN_ASSISTANT, type AssistantAvatarId } from "../../../../../shared/assistants";
 import { AssistantAvatar } from "./AssistantAvatar";
 import { Menu } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
@@ -194,10 +194,10 @@ function AgentHeader({
         </IconButton>
       )}
       <View pointerEvents="none" style={styles.identity}>
-        <AssistantAvatar avatarId={identity?.avatarId} size={identityLayout.mascotSize} />
+        <AssistantAvatar avatarId={(identity ?? MAIN_ASSISTANT).avatarId} size={identityLayout.mascotSize} />
         <View style={styles.identitySlot}>
           <View testID="chat-identity-capsule" style={styles.identityCapsule}>
-            <Text testID="chat-identity-name" numberOfLines={1} style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>{identity?.name ?? "Piko"}</Text>
+            <Text testID="chat-identity-name" numberOfLines={1} style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>{(identity ?? MAIN_ASSISTANT).name}</Text>
             {!!status && <Text
               testID="chat-activity-status"
               numberOfLines={1}

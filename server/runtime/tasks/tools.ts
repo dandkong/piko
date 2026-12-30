@@ -3,7 +3,6 @@ import type { Context } from "@earendil-works/chord/context";
 import {
   defineExtension,
   defineTool,
-  ROOT_CONVERSATION_ID,
   type ToolExecutionApi,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
@@ -11,10 +10,10 @@ import type {
   AssistantTaskCommand,
   AssistantTaskDraft,
 } from "../../../shared/tasks";
-import { AssistantTaskError, taskDraft, taskId } from "../../domain/tasks";
+import { taskDraft, taskId } from "../../domain/tasks";
 import type { DurableAssistantTasks } from "./service";
 
-/** UI and main assistant share the same service. Children cannot create schedules or delegate. */
+/** UI and persistent assistants share the same service. Children cannot create schedules or delegate. */
 export function createTaskTools(service: () => DurableAssistantTasks) {
   const schedule = Type.Union(
     [
@@ -49,13 +48,8 @@ export function createTaskTools(service: () => DurableAssistantTasks) {
     api: ToolExecutionApi,
     context: Context,
   ): Promise<ToolExecutionResult> => {
-    if (api.conversationId !== ROOT_CONVERSATION_ID)
-      throw new AssistantTaskError(
-        "Only the main assistant can manage tasks.",
-        403,
-      );
     if (args.action === "list") {
-      const tasks = await service().list();
+      const tasks = await service().list(api.conversationId);
       // Prompt bodies stay out of list output; the tool only needs identity, timing and the last result.
       const summary = tasks
         .filter((task) => args.includeArchived || task.status === "active")
@@ -78,7 +72,7 @@ export function createTaskTools(service: () => DurableAssistantTasks) {
       return { output: [{ type: "text", text: JSON.stringify(summary) }] };
     }
     if (args.action === "get") {
-      const detail = await service().detail(taskId(args.id));
+      const detail = await service().detail(taskId(args.id), undefined, api.conversationId);
       // Latest executions are enough to report status; full history stays in the app.
       return {
         output: [
@@ -118,7 +112,7 @@ export function createTaskTools(service: () => DurableAssistantTasks) {
       };
     const result = await service().command(
       command,
-      { signal: context.abortSignal },
+      { actor: api.conversationId, signal: context.abortSignal },
     );
     return { output: [{ type: "text", text: JSON.stringify(result) }] };
   };

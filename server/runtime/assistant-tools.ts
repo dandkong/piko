@@ -9,7 +9,7 @@ import { assistantContacts, contactProfile } from "./assistant-contacts";
 import type { DurableChatSession } from "./conversation-session";
 import { ASSISTANT_DELEGATION_REQUEST_PREFIX } from "./input-origin";
 
-const rules = "Use assistant_send to contact Piko or another assistant when it helps. You can share context, ask a question, request work, or send an update or a result. Include only the necessary context. A send confirms acceptance, not completion. Incoming <assistant_message> blocks identify their sender; use that sender's ID if a reply would help. No reply or acknowledgment is required. Do not echo or forward messages without a reason.";
+const rules = "Use assistant_send to contact the main assistant or another assistant when it helps. You can share context, ask a question, request work, or send an update or a result. Include only the necessary context. A send confirms acceptance, not completion. Incoming <assistant_message> blocks identify their sender; use that sender's ID if a reply would help. No reply or acknowledgment is required. Do not echo or forward messages without a reason.";
 const failed = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
 const result = (value: unknown) => ({ output: [{ type: "text" as const, text: JSON.stringify(value) }] });
 const assistantId = Type.String({ minLength: 1, maxLength: 80 });
@@ -34,7 +34,7 @@ function callKey(api: ToolExecutionApi) {
 
 function requireSender(contacts: ReturnType<typeof assistantContacts>, id: ConversationId) {
   const sender = contacts.find(item => item.conversationId === id);
-  if (!sender) throw new Error("Only Piko and active persistent assistants can use assistant communication tools.");
+  if (!sender) throw new Error("Only the main assistant and active persistent assistants can use assistant communication tools.");
   return sender;
 }
 
@@ -99,7 +99,7 @@ export function createAssistantTools(service: () => Assistants, session: (id: Co
       }),
       defineTool({
         name: "assistant_send", replay: "unsafe",
-        description: "Send a new message to Piko or another assistant. Use the recipient ID, or reply to the sender ID from an incoming message. Acceptance does not mean a reply.",
+        description: "Send a new message to the main assistant or another assistant. Use the recipient ID, or reply to the sender ID from an incoming message. Acceptance does not mean a reply.",
         parameters: Type.Object({ to: assistantId, message: messageText }, object),
         execute: ({ to, message }, api, context) => respond(async () => {
           const text = message.trim();

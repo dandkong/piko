@@ -1,3 +1,5 @@
+import type { AssistantAvatarId } from "./assistants";
+
 /** Product contracts; native task/conversation IDs remain opaque strings. */
 export type TaskSchedule = null | { type: "once"; at: string } | { type: "cron"; expression: string; timezone: string };
 export type AssistantTaskDraft = { title: string; prompt: string; schedule: TaskSchedule; scheduleText: string };
@@ -8,6 +10,7 @@ export type AssistantTask = AssistantTaskDraft & {
   updatedAt: number;
   nextDueAt: number | null;
   latest?: TaskExecution;
+  owner: { name: string; avatarId: AssistantAvatarId };
 };
 export type TaskExecution = {
   id: string;

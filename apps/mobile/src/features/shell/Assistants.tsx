@@ -135,9 +135,10 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
   const columns = picker ? Math.max(1, Math.min(4, Math.floor((picker.width - pickerChrome) / 52))) : 4;
   const avatarCellWidth = `${100 / columns}%` as const;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [taskCount, setTaskCount] = useState(0);
   const requestId = useRef(createUuidV4());
   const lastCreateDraft = useRef<string | undefined>(undefined);
-  useEffect(() => { if (id === "new") return; let active = true; void json<AssistantDetail>(path(id)).then(a => { if (!active) return; const value = { name: a.name, description: a.description, instructions: a.instructions, avatarId: a.avatarId ?? DEFAULT_ASSISTANT_AVATAR }; setDraft(value); setInitial(value); setTelegramBotBound(!!a.telegramBotBound); setTelegramBotUsername(a.telegramBotUsername); setLoaded(true); }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); }); return () => { active = false; }; }, [id]);
+  useEffect(() => { if (id === "new") return; let active = true; void json<AssistantDetail>(path(id)).then(a => { if (!active) return; const value = { name: a.name, description: a.description, instructions: a.instructions, avatarId: a.avatarId ?? DEFAULT_ASSISTANT_AVATAR }; setDraft(value); setInitial(value); setTelegramBotBound(!!a.telegramBotBound); setTelegramBotUsername(a.telegramBotUsername); setTaskCount(a.taskCount ?? 0); setLoaded(true); }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); }); return () => { active = false; }; }, [id]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || telegramBotToken !== undefined;
   const close = () => { if (busy) return; if (picker) { closePicker(); return; } onClose(); };
   useDismissOnBack(!confirmDelete && !picker, close, { capture: true });
@@ -213,7 +214,7 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
     </Modal>
     <Modal transparent visible={confirmDelete} onRequestClose={() => { if (!busy) setConfirmDelete(false); }}>
       <ConfirmationDialogContent title={t("assistant.delete")}
-        message={t("assistant.deleteMessage")}
+        message={taskCount > 0 ? t("assistant.deleteWithTaskCount", { count: taskCount }) : t("assistant.deleteMessage")}
         confirmLabel={t("common.delete")}
         busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => void remove()} />
     </Modal>

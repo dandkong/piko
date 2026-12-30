@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { AgentDoc, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { AgentDoc, ROOT_CONVERSATION_ID, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { ASSISTANT_DESCRIPTION_LIMIT, DEFAULT_ASSISTANT_AVATAR, isAssistantAvatarId, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
-import { archiveTasksForOwner } from "./tasks/documents";
+import { stageTasksForDeletedOwner, TaskDefinitions } from "./tasks/documents";
 import { readChatActivity } from "./chat-activity";
 import { latestChatReply } from "./chat-reply";
 import { assistantScope } from "./background";
@@ -61,6 +61,7 @@ export class Assistants {
     private readonly database: SqliteDatabase,
     private readonly session: (id: ConversationId, allowDeleting: boolean) => Promise<{ remove(operation: () => Promise<void>): Promise<void> }>,
     private readonly forget: (id: ConversationId) => Promise<void>,
+    private readonly finishTaskDeletions: () => Promise<void>,
   ) {}
   async list(): Promise<AssistantListItem[]> {
     return this.harness.commit(async tx => {
@@ -80,7 +81,8 @@ export class Assistants {
     return this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id, true);
       const agent = await tx.doc(AgentDoc, item.conversationId as ConversationId);
-      return { ...assistantSummary(item), instructions: agent.instructions ?? "", telegramBotBound: !!item.telegramBotToken };
+      return { ...assistantSummary(item), instructions: agent.instructions ?? "", telegramBotBound: !!item.telegramBotToken,
+        taskCount: (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks.filter(task => task.ownerConversationId === item.conversationId).length };
     }, ctx);
   }
   async create(requestId: string, input: unknown): Promise<AssistantDetail> {
@@ -141,7 +143,6 @@ export class Assistants {
         const item = await requireAssistant(tx, id, true);
         item.deleting = true;
         delete item.telegramBotToken;
-        await archiveTasksForOwner(tx, conversationId, Date.now());
       }, ctx);
       try {
         const purge = async () => { await this.maintenance.eraseAssistant(this.harness, conversationId); };
@@ -149,6 +150,8 @@ export class Assistants {
       } finally {
         await this.forget(conversationId);
       }
+      await this.harness.commit(tx => stageTasksForDeletedOwner(tx, conversationId), ctx);
+      await this.finishTaskDeletions();
       await this.maintenance.compact(this.harness);
       await this.harness.commit(async tx => {
         const directory = await tx.doc(AssistantDefinitions);

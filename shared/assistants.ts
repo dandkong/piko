@@ -7,7 +7,11 @@ export const ASSISTANT_AVATARS = [
   "owl-07", "owl-08", "owl-09", "owl-10", "owl-11", "owl-12",
 ] as const;
 export type AssistantAvatarId = typeof ASSISTANT_AVATARS[number];
-export const DEFAULT_ASSISTANT_AVATAR = ASSISTANT_AVATARS[0];
+// Assistant identity is separate from the application brand and the runtime conversation ID.
+export const MAIN_ASSISTANT = { id: "piko", name: "Piko", avatarId: "owl-01" } as const satisfies {
+  id: string; name: string; avatarId: AssistantAvatarId;
+};
+export const DEFAULT_ASSISTANT_AVATAR: AssistantAvatarId = "owl-01";
 export function isAssistantAvatarId(value: unknown): value is AssistantAvatarId {
   return typeof value === "string" && (ASSISTANT_AVATARS as readonly string[]).includes(value);
 }
@@ -18,5 +22,5 @@ export const assistantId = (key?: string) => key?.startsWith("assistant:") ? key
 
 export type AssistantSummary = { id: string; name: string; description: string; avatarId?: AssistantAvatarId };
 export type AssistantDraft = { name: string; description: string; instructions: string; avatarId?: AssistantAvatarId };
-export type AssistantDetail = AssistantSummary & { instructions: string; telegramBotBound?: boolean; telegramBotUsername?: string };
+export type AssistantDetail = AssistantSummary & { instructions: string; telegramBotBound?: boolean; telegramBotUsername?: string; taskCount?: number };
 export type AssistantListItem = AssistantSummary & { busy: boolean };

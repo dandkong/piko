@@ -1,3 +1,4 @@
+import { AssistantAvatar } from "../shell/AssistantAvatar";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Archive,
@@ -109,8 +110,11 @@ function TasksView({ topInset, bottomInset, onPreviewPrompt, onPreviewExecution,
           stateFill={false}
           variant="plain"
         >
-          <Text style={styles.name}>{value.title}</Text>
-          <Text style={styles.meta}>{scheduleLabel(value)}</Text>
+          <AssistantAvatar avatarId={value.owner.avatarId} size={36} />
+          <View style={styles.taskLabel}>
+            <Text style={styles.name}>{value.title}</Text>
+            <Text style={styles.meta}>{value.owner.name || t("tasks.deletedOwner")} · {scheduleLabel(value)}</Text>
+          </View>
         </TactilePressable>
         <View
           collapsable={false}
@@ -385,14 +389,15 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
     flex: 1,
     alignSelf: "stretch",
     minHeight: 72,
-    alignItems: "stretch",
-    justifyContent: "center",
-    gap: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderTopLeftRadius: radii.card,
     borderBottomLeftRadius: radii.card,
   },
+  taskLabel: { flex: 1, minWidth: 0, gap: 4 },
   menuSlot: { width: 52, alignItems: "center", justifyContent: "center" },
   menuHit: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
   menuFace: { width: controlSizes.md, height: controlSizes.md, alignSelf: "center", borderRadius: controlSizes.md / 2, alignItems: "center", justifyContent: "center" },

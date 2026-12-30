@@ -24,7 +24,7 @@ import { TaskExecutionPreviewPanel, type TaskExecutionPreviewTarget } from "../t
 import { DesktopSidebar, NavigationDrawer } from "./NavigationDrawer";
 import type { SideChatActions } from "./SideChatList";
 import { AssistantEditor, useAssistants, type AssistantActions } from "./Assistants";
-import { assistantId, assistantKey } from "../../../../../shared/assistants";
+import { MAIN_ASSISTANT, assistantId, assistantKey } from "../../../../../shared/assistants";
 import { SettingsSheet } from "../settings/SettingsSheet";
 import type { FeedbackTone, FeedbackToastMessage } from "../../components/FeedbackToast";
 import { errorMessage } from "../../api/errors";
@@ -219,6 +219,8 @@ export function MainScreen() {
     onDeleteSideChat: removeChat,
     onOpenSettings: () => { clearFocusRequest(); setSettingsOpen(true); },
   };
+  const currentAssistantId = tab === "Chat" ? assistantId(selectedId) : undefined;
+  const chatIdentity = (currentAssistantId && assistants.items.find(item => item.id === currentAssistantId)) || MAIN_ASSISTANT;
   return (
     <AppShell
       wide={wideShell}
@@ -259,7 +261,7 @@ export function MainScreen() {
           />
         </>
       }
-      identity={tab === "Chat" && assistantId(selectedId) !== undefined ? assistants.items.find(item => item.id === assistantId(selectedId)) : undefined}
+      identity={chatIdentity}
       status={chat?.status ?? ""}
       footerHeight={footerHeight}
       onHeaderHeightChange={(value) => {
@@ -273,6 +275,7 @@ export function MainScreen() {
         tab === "Chat" && chat ? (
           <ChatComposer
             key={activeId ?? "main"}
+            recipientName={chatIdentity.name}
             focusRequested={!!focusRequest && focusRequest.id === activeId}
             onFocusRequestHandled={clearFocusRequest}
             draft={chat.draft}

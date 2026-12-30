@@ -9,6 +9,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type {
+  AssistantTask,
   AssistantTaskCommand,
   AssistantTaskDetail,
   AssistantTaskDraft,
@@ -43,16 +44,25 @@ import {
   Receipts,
   type StoredTask,
 } from "./documents";
-import { AssistantDefinitions } from "../assistants";
+import { DEFAULT_ASSISTANT_AVATAR, MAIN_ASSISTANT } from "../../../shared/assistants";
+import { assistantSummary, AssistantDefinitions } from "../assistants";
 import { logError, logInfo, logWarn } from "../../logging";
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
-const publicTask = ({ ownerConversationId: _owner, ...task }: StoredTask) => plain(task);
+async function taskOwners(tx: Tx) {
+  return (await tx.doc(AssistantDefinitions)).items;
+}
+function publicTask({ ownerConversationId, ...task }: StoredTask, owners: Awaited<ReturnType<typeof taskOwners>>): AssistantTask {
+  const assistant = owners.find(item => item.conversationId === ownerConversationId);
+  const { name, avatarId } = ownerConversationId === ROOT_CONVERSATION_ID ? MAIN_ASSISTANT
+    : assistant ? assistantSummary(assistant) : { name: "", avatarId: DEFAULT_ASSISTANT_AVATAR };
+  return { ...plain(task), owner: { name, avatarId: avatarId ?? DEFAULT_ASSISTANT_AVATAR } };
+}
 async function definitions(tx: Tx) {
   return (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks;
 }
-function find(values: Awaited<ReturnType<typeof definitions>>, id: string) {
-  const task = values.find((value) => value.id === taskId(id));
+function find(values: Awaited<ReturnType<typeof definitions>>, id: string, actor?: ConversationId) {
+  const task = values.find((value) => value.id === taskId(id) && (actor === undefined || value.ownerConversationId === actor));
   if (!task) throw new AssistantTaskError("Task not found.", 404);
   return task;
 }
@@ -103,25 +113,28 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
     logInfo("task.scheduler.stopped");
   }
 
-  async list() {
+  async list(actor?: ConversationId) {
     await this.recoverDeletions();
     return this.harness.commit(async (tx) => {
-      const values = await definitions(tx);
+      if (actor !== undefined && !await ownerIsAvailable(tx, actor)) throw new AssistantTaskError("Task access is unavailable.", 403);
+      const values = (await definitions(tx)).filter(task => actor === undefined || task.ownerConversationId === actor);
+      const directory = await taskOwners(tx);
       const owners = new Set(values.map(task => task.ownerConversationId));
       const latest = new Map((await Promise.all([...owners].map(owner => latestTaskExecutions(tx, owner)))).flatMap(map => [...map]));
       return values
         .map((value) => ({
-          ...publicTask(value),
+          ...publicTask(value, directory),
           ...(latest.has(value.id) && { latest: latest.get(value.id) }),
         }))
         .sort((a, b) => b.updatedAt - a.updatedAt);
     }, ctx);
   }
-  async detail(id: string, before?: string): Promise<AssistantTaskDetail> {
+  async detail(id: string, before?: string, actor?: ConversationId): Promise<AssistantTaskDetail> {
     return this.harness.commit(async (tx) => {
-      const task = find(await definitions(tx), id);
+      if (actor !== undefined && !await ownerIsAvailable(tx, actor)) throw new AssistantTaskError("Task access is unavailable.", 403);
+      const task = find(await definitions(tx), id, actor);
       const { latest, ...page } = await taskExecutionPage(tx, task.ownerConversationId, id, before);
-      return { task: { ...publicTask(task), ...(latest && { latest }) }, ...page };
+      return { task: { ...publicTask(task, await taskOwners(tx)), ...(latest && { latest }) }, ...page };
     }, ctx);
   }
   async result(id: string, runId: string) {
@@ -134,11 +147,10 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
 
   async command(
     command: AssistantTaskCommand,
-    options: { ownerConversationId?: ConversationId; signal?: AbortSignal } = {},
+    options: { actor?: ConversationId; signal?: AbortSignal } = {},
   ): Promise<AssistantTaskReceipt> {
-    const owner = options.ownerConversationId ?? ROOT_CONVERSATION_ID;
     try {
-      const result = await this.executeCommand(command, owner, options.signal);
+      const result = await this.executeCommand(command, options.actor, options.signal);
       logInfo("task.command.completed", {
         action: command.action,
         taskId: result.id,
@@ -157,14 +169,15 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
 
   private async executeCommand(
     command: AssistantTaskCommand,
-    createOwner: ConversationId,
+    actor: ConversationId | undefined,
     signal?: AbortSignal,
   ): Promise<AssistantTaskReceipt> {
     signal?.throwIfAborted();
     if (this.closing)
       throw new AssistantTaskError("Piko is shutting down.", 503);
+    const createOwner = actor ?? ROOT_CONVERSATION_ID;
     const hash = createHash("sha256")
-      .update(JSON.stringify(createOwner === ROOT_CONVERSATION_ID || command.action !== "create" ? command : [createOwner, command]))
+      .update(JSON.stringify(actor === undefined || actor === ROOT_CONVERSATION_ID ? command : [actor, command]))
       .digest("hex");
     // Duplicate checks precede model availability checks: accepted work is always queryable.
     const receipt = async (tx: Tx) => {
@@ -205,9 +218,12 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
         duplicate: true,
       };
     }
-    if (command.action === "delete") return this.delete(command, hash, signal);
+    if (command.action === "delete") {
+      if (actor !== undefined) throw new AssistantTaskError("Delete tasks from the app.", 403);
+      return this.delete(command, hash, signal);
+    }
     const runOwner = command.action === "run" ? await this.harness.commit(async tx => {
-      const owner = find(await definitions(tx), command.id).ownerConversationId;
+      const owner = find(await definitions(tx), command.id, actor).ownerConversationId;
       if (!await ownerIsAvailable(tx, owner)) throw new AssistantTaskError("The task's conversation is no longer available.", 409);
       return owner;
     }, ctx) : undefined;
@@ -234,6 +250,7 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
           duplicate: true,
         };
       }
+      if (actor !== undefined && !await ownerIsAvailable(tx, actor)) throw new AssistantTaskError("Task access is unavailable.", 403);
       const values = await definitions(tx);
       const now = this.now();
       let child: ConversationId | undefined;
@@ -249,8 +266,9 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
           nextDueAt: nextDue(draft!.schedule, now),
         });
       } else {
-        const task = find(values, id);
+        const task = find(values, id, actor);
         const owner = task.ownerConversationId;
+        if (!await ownerIsAvailable(tx, owner)) throw new AssistantTaskError("The task's conversation is no longer available.", 409);
         if (command.action === "update") {
           const timingChanged =
             JSON.stringify(task.schedule) !== JSON.stringify(draft!.schedule);
@@ -367,6 +385,8 @@ export class DurableAssistantTasks implements AssistantTasksRuntime {
         return { id, duplicate: true };
       const values = await definitions(tx);
       const task = find(values, id);
+      const assistant = (await taskOwners(tx)).find(item => item.conversationId === task.ownerConversationId);
+      if (assistant?.deleting) throw new AssistantTaskError("The assistant is being deleted.", 409);
       const jobs = await backgroundJobs(tx, task.ownerConversationId);
       const ownerTasks = await taskRecords(tx, task.ownerConversationId);
       const executions: number[] = [];

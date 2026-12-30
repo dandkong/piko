@@ -17,6 +17,7 @@ const webInputStyle =
     ? ({ outlineStyle: "none" } as unknown as TextStyle)
     : undefined;
 type Props = {
+  recipientName: string;
   focusRequested: boolean;
   onFocusRequestHandled: () => void;
   draft: string;
@@ -34,6 +35,7 @@ type Props = {
 };
 
 export function ChatComposer({
+  recipientName,
   focusRequested,
   onFocusRequestHandled,
   draft,
@@ -193,7 +195,7 @@ export function ChatComposer({
                   }
                 }
           }
-          accessibilityLabel={t("chat.inputLabel")}
+          accessibilityLabel={t("chat.inputLabel", { name: recipientName })}
         />
         <IconButton
           disabled={sendDisabled}

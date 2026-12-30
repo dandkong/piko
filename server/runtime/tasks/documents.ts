@@ -1,7 +1,7 @@
 import { defineDoc, defineDocFamily, ROOT_CONVERSATION_ID, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import type { AssistantTask } from "../../../shared/tasks";
 
-export type StoredTask = Omit<AssistantTask, "latest"> & {
+export type StoredTask = Omit<AssistantTask, "latest" | "owner"> & {
   ownerConversationId: ConversationId;
 };
 /** once.at is an ISO 8601 instant. */
@@ -14,13 +14,18 @@ export const TaskDefinitions = defineDoc<{ tasks: StoredTask[] }>({
   checkpointWhen: () => false,
   initial: () => ({ tasks: [] }),
 });
-export async function archiveTasksForOwner(tx: Tx, owner: ConversationId, now: number) {
-  for (const task of (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks) {
-    if (task.ownerConversationId !== owner || task.status === "archived") continue;
-    task.status = "archived";
-    task.updatedAt = now;
-    task.nextDueAt = null;
-  }
+/** Call after erasing the assistant conversation and its execution children. */
+export async function stageTasksForDeletedOwner(tx: Tx, owner: ConversationId) {
+  const { tasks } = await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID);
+  const removed = tasks.filter(task => task.ownerConversationId === owner);
+  if (!removed.length) return;
+  const remaining: StoredTask[] = JSON.parse(JSON.stringify(tasks.filter(task => task.ownerConversationId !== owner)));
+  const pending = await tx.doc(TaskDeletionState);
+  for (const task of removed) pending.pending.push({
+    taskId: task.id, executionConversations: [], requestId: `piko:assistant-delete:${task.id}`,
+  });
+  await tx.retireDoc(TaskDefinitions, ROOT_CONVERSATION_ID);
+  (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks = remaining;
 }
 export type PendingTaskDeletion = {
   taskId: string;

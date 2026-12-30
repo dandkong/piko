@@ -198,7 +198,7 @@ class PikoRuntime {
           this.sessions.delete(id);
           this.memorySessions.delete(id);
         }
-      });
+      }, () => this.tasks.recoverDeletions());
     try {
       this.notices = new ConversationNotices(harness, this.events.publish);
       await this.notices.start();
