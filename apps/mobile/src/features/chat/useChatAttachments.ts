@@ -8,7 +8,7 @@ import { useTranslation } from "../../i18n";
 export type PendingAttachment = MessageAttachment & { name: string };
 
 /** Completed uploads stay attached; pending selections and pastes share one retryable queue. */
-export function useChatAttachments(loading: boolean, sending: RefObject<boolean>, mounted: RefObject<boolean>, onError: (error: string) => void) {
+export function useChatAttachments(loading: boolean, sending: RefObject<boolean>, mounted: RefObject<boolean>, onError: (error: string, retryable?: boolean) => void) {
   const { t } = useTranslation();
   const [attachments, setAttachmentState] = useState<PendingAttachment[]>([]);
   const attachmentsRef = useRef<PendingAttachment[]>([]);
@@ -35,7 +35,7 @@ export function useChatAttachments(loading: boolean, sending: RefObject<boolean>
         setAttachments(current => [...current, { ...stored, name: file.name }]);
       }
     } catch (cause) {
-      if (mounted.current) onError(errorMessage(cause, t("chat.uploadFailed"), t));
+      if (mounted.current) onError(errorMessage(cause, t("chat.uploadFailed"), t), true);
     } finally {
       locked.current = false;
       if (mounted.current) setAttaching(false);
@@ -72,9 +72,10 @@ export function useChatAttachments(loading: boolean, sending: RefObject<boolean>
     })));
   }, [enqueue]);
   const retryUpload = useCallback(async () => {
-    if (remaining.current.length) { onError(""); await drain(); }
-    else await attach();
-  }, [attach, drain, onError]);
+    if (!remaining.current.length) return;
+    onError("");
+    await drain();
+  }, [drain, onError]);
   const removeAttachment = useCallback((id: string) => setAttachments(current => current.filter(item => item.id !== id)), [setAttachments]);
   return { attachments, setAttachments, attaching, attach, pasteFiles, retryUpload, removeAttachment };
 }

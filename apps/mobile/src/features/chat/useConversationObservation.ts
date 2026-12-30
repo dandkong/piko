@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type {
   ConversationResponse,
@@ -22,6 +22,7 @@ export function useConversationObservation(
   onDeleted: () => void,
 ) {
   const [resumeGeneration, setResumeGeneration] = useState(0);
+  const reconnect = useCallback(() => setResumeGeneration(value => value + 1), []);
   const [connected, setConnected] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [modelReady, setModelReady] = useState(false);
@@ -42,6 +43,16 @@ export function useConversationObservation(
     const controller = new AbortController();
     let active = true;
     let checkedHealth = false;
+    let reconnectDeadline: ReturnType<typeof setTimeout> | undefined;
+    const clearDeadline = () => {
+      clearTimeout(reconnectDeadline);
+      reconnectDeadline = undefined;
+    };
+    const noteConnectionDelay = () => {
+      reconnectDeadline ??= setTimeout(() => {
+        if (active) onError("Could not refresh the conversation connection.");
+      }, 8000);
+    };
     const health = async () => {
       try {
         const value = await checkHealth();
@@ -53,7 +64,8 @@ export function useConversationObservation(
         if (active) {
           checkedHealth = false;
           setConnected(false);
-          onError("暂时无法连接服务，请重新加载。");
+          setReconnecting(true);
+          noteConnectionDelay();
         }
       }
     };
@@ -68,6 +80,7 @@ export function useConversationObservation(
             setReconnecting(value);
             if (value) {
               checkedHealth = false;
+              noteConnectionDelay();
               setConnected(false);
               onActivity({ kind: "idle" });
             } else if (!checkedHealth) {
@@ -86,7 +99,7 @@ export function useConversationObservation(
                 onDeleted();
                 controller.abort();
                 break;
-              case "snapshot": onSnapshot(event.conversation); break;
+              case "snapshot": clearDeadline(); onSnapshot(event.conversation); break;
               case "message": onMessage(event); break;
               case "run-end": onRunEnd(event.submissions); break;
               case "activity": onActivity(event.activity); break;
@@ -100,9 +113,10 @@ export function useConversationObservation(
     })();
     return () => {
       active = false;
+      clearDeadline();
       controller.abort();
       onActivity({ kind: "idle" });
     };
   }, [conversationId, enabled, resumeGeneration, onSnapshot, onMessage, onActivity, onRunEnd, onError, onDeleted]);
-  return { connected, reconnecting, modelReady, version };
+  return { connected, reconnecting, modelReady, version, reconnect };
 }

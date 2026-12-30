@@ -26,7 +26,7 @@ import { applyMessageEvent } from "../../../../../shared/messages";
 import { ApiError, errorMessage } from "../../api/errors";
 import { useTranslation } from "../../i18n";
 
-type OperationError = { kind: "send" | "stop" | "upload" | "refresh"; message: string };
+type OperationError = { kind: "send" | "stop" | "upload" | "refresh" | "notice"; message: string };
 type ExecutionNotice = { key: string; message: string; tone: "error" | "info" };
 import { useConversationObservation } from "./useConversationObservation";
 import { assistantLiveStatus } from "./tool-status";
@@ -123,11 +123,12 @@ export function useChat(
     setActivity(snapshot.activity);
     setLoading(false);
     setOperationError(current => current?.kind === "refresh" || current?.kind === "send" && input && !remaining ? undefined : current);
-    const failed = snapshot.latest?.status === "unanswered" && snapshot.latest.error !== "aborted";
-    const key = failed ? `failed:${snapshot.latest?.id}` : snapshot.interruption ? `interrupted:${snapshot.latest?.id ?? ""}` : "";
+    const interrupted = !!snapshot.interruption;
+    const failed = !interrupted && snapshot.latest?.status === "unanswered" && snapshot.latest.error !== "aborted";
+    const key = interrupted ? `interrupted:${snapshot.latest?.id ?? ""}` : failed ? `failed:${snapshot.latest?.id}` : "";
     setExecutionNotice(!key || key === dismissedExecution.current ? undefined : {
       key, tone: failed ? "error" : "info",
-      message: translateRef.current(failed ? "chat.replyFailed" : "chat.interrupted"),
+      message: translateRef.current(interrupted ? "chat.interrupted" : "chat.replyFailed"),
     });
   }, []);
   const onMessage = useCallback(
@@ -149,8 +150,8 @@ export function useChat(
       .map(item => item.requestId!);
     if (requestIds.length) onSideChatRunEnd?.(conversationId, requestIds);
   }, [conversationId, onSideChatRunEnd]);
-  const onAttachmentError = useCallback((message: string) => {
-    setOperationError(current => message ? { kind: "upload", message } : current?.kind === "upload" ? undefined : current);
+  const onAttachmentError = useCallback((message: string, retryable?: boolean) => {
+    setOperationError(current => message ? { kind: retryable ? "upload" : "notice", message } : current?.kind === "upload" ? undefined : current);
   }, []);
   const onObservationError = useCallback((_message: string) => {
     setLoading(false);
@@ -179,6 +180,7 @@ export function useChat(
     reconnecting,
     modelReady,
     version: observedVersion,
+    reconnect,
   } = useConversationObservation(
     conversationId,
     observing && !deleted,
@@ -299,7 +301,8 @@ export function useChat(
           return;
         }
         if (!pending.current) return; // SSE already confirmed the same submission.
-        if (cause instanceof ApiError && cause.status < 500) {
+        const rejected = cause instanceof ApiError && cause.status < 500;
+        if (rejected) {
           pending.current = null;
           setDraft(input.message);
           setAttachments(input.attachments);
@@ -314,8 +317,8 @@ export function useChat(
           onToast?.(cause.message);
           setOperationError(undefined);
         } else {
-          setOperationError({ kind: "send", message: errorMessage(cause,
-            translateRef.current("chat.sendUnconfirmed"), translateRef.current) });
+          setOperationError({ kind: rejected ? "notice" : "send", message: errorMessage(cause,
+            translateRef.current(rejected ? "chat.sendRejected" : "chat.sendUnconfirmed"), translateRef.current) });
         }
       } finally {
         sending.current = false;
@@ -344,33 +347,39 @@ export function useChat(
       if (mounted.current) setStopping(false);
     }
   }, [stopping, refresh, conversationId]);
+  // A different notice must never hide the only way to resolve a pending send.
+  const shownOperation = operationError ?? (pending.current && !submitting
+    ? { kind: "send" as const, message: t("chat.sendUnconfirmed") } : undefined);
+  const operationKind = shownOperation?.kind;
   const retry = useCallback(async () => {
-    if (submitting || stopping || attaching || checking.current) return;
+    if (!operationKind || operationKind === "notice" || submitting || stopping || attaching || checking.current) return;
     checking.current = true;
     setRetrying(true);
     try {
-      if (operationError?.kind === "stop") { await stop(); return; }
-      if (operationError?.kind === "upload") { await retryUpload(); return; }
-      if (operationError?.kind === "send" && !pending.current) { setOperationError(undefined); return; }
+      if (operationKind === "stop") { await stop(); return; }
+      if (operationKind === "upload") { await retryUpload(); return; }
+      if (operationKind === "refresh" && (reconnecting || !connected)) reconnect();
       await refresh();
-      if (operationError?.kind === "send" && pending.current) await send(pending.current.message, { retry: true });
+      if (operationKind === "send" && pending.current) await send(pending.current.message, { retry: true });
     } catch (cause) {
-      setOperationError({ kind: operationError?.kind === "send" ? "send" : "refresh",
+      setOperationError({ kind: operationKind === "send" ? "send" : "refresh",
         message: errorMessage(cause, translateRef.current("chat.checkFailed"), translateRef.current) });
     } finally {
       checking.current = false;
       if (mounted.current) setRetrying(false);
     }
-  }, [operationError?.kind, send, stop, retryUpload, refresh, submitting, stopping, attaching]);
+  }, [operationKind, send, stop, retryUpload, refresh, submitting, stopping, attaching, connected, reconnecting, reconnect]);
   const dismissError = useCallback(() => {
-    setOperationError(undefined);
+    if (operationKind === "send" && pending.current) return;
+    if (shownOperation) { setOperationError(undefined); return; }
     if (executionNotice) dismissedExecution.current = executionNotice.key;
     setExecutionNotice(undefined);
-  }, [executionNotice]);
-  const error = operationError?.message ?? executionNotice?.message ?? "";
-  const retryLabel = t(operationError?.kind === "stop" ? "chat.retryStop"
-    : operationError?.kind === "upload" ? "chat.retryUpload" : operationError?.kind === "send"
-      ? pending.current ? "chat.retrySend" : "chat.continueEditing" : "chat.reload");
+  }, [operationKind, shownOperation, executionNotice]);
+  const error = shownOperation?.message ?? executionNotice?.message ?? "";
+  const retryLabel = operationKind === "stop" ? t("chat.retryStop")
+    : operationKind === "upload" ? t("chat.retryUpload")
+    : operationKind === "send" && pending.current ? t("chat.retrySend")
+    : operationKind === "refresh" ? t("chat.reload") : undefined;
   const activityStatus = assistantLiveStatus(activity, language);
   const status = loading
     ? t("chat.statusConnecting")
@@ -399,10 +408,10 @@ export function useChat(
     latestLocalSendId,
     awaitingReply: !loading && !stopping && operationError?.kind !== "send" && (submitting || busy),
     error,
-    errorTone: operationError ? "error" as const : executionNotice?.tone ?? "error" as const,
+    errorTone: shownOperation ? "error" as const : executionNotice?.tone ?? "error" as const,
     retryLabel,
     retryBusy: retrying || submitting || stopping || attaching,
-    dismissError,
+    dismissError: operationKind === "send" && pending.current ? undefined : dismissError,
     status,
     send,
     stop,

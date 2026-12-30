@@ -143,7 +143,7 @@ export function ChatTab({ headerHeight, footerHeight, onAttachmentPreview, onDow
               {showWaiting && !hasEmptyAssistant && <View style={{ marginTop: MESSAGE_GAP }}>{waitingBubble}</View>}
               {!!error && (
                 <View style={{ marginVertical: 10 }}><ErrorNotice message={error} tone={errorTone}
-                  actionLabel={retryLabel} onAction={() => void retry()} busy={retryBusy} onDismiss={dismissError}
+                  actionLabel={retryLabel} onAction={retryLabel ? () => void retry() : undefined} busy={retryBusy} onDismiss={dismissError}
                   testID="chat-error-notice" /></View>
               )}
             </View>
