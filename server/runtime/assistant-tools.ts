@@ -2,7 +2,8 @@ import { ASSISTANT_MESSAGE_LIMIT, type createPeerClient } from "../channels/peer
 import { createHash } from "node:crypto";
 import { AgentDoc, defineExtension, defineTool, ROOT_CONVERSATION_ID, section, type ConversationId, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
-import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_EMOJIS, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT } from "../../shared/assistants";
+import type { AssistantDetail } from "../../shared/assistants";
+import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT } from "../../shared/assistants";
 import { AssistantDefinitions, type Assistants } from "./assistants";
 import { assistantContacts, contactProfile } from "./assistant-contacts";
 import type { DurableChatSession } from "./conversation-session";
@@ -16,7 +17,10 @@ const messageText = Type.String({ minLength: 1, maxLength: ASSISTANT_MESSAGE_LIM
 const name = Type.String({ minLength: 1, maxLength: ASSISTANT_NAME_LIMIT });
 const description = Type.String({ maxLength: ASSISTANT_DESCRIPTION_LIMIT });
 const instructions = Type.String({ maxLength: ASSISTANT_INSTRUCTIONS_LIMIT });
-const emoji = Type.Union(ASSISTANT_EMOJIS.map(value => Type.Literal(value)));
+// Appearance and Telegram bindings are user settings, not part of an assistant tool profile.
+function toolProfile({ id, name, description, instructions }: AssistantDetail) {
+  return { id, name, description, instructions };
+}
 const object = { additionalProperties: false } as const;
 
 async function respond(operation: () => Promise<unknown>) {
@@ -75,20 +79,22 @@ export function createAssistantTools(service: () => Assistants, session: (id: Co
       defineTool({
         name: "assistant_create", replay: "unsafe",
         description: "Create a persistent assistant when requested. Creates an empty conversation; use assistant_send separately to send a message.",
-        parameters: Type.Object({ name, description, instructions, emoji: Type.Optional(emoji) }, object),
-        execute: (draft, api, context) => respond(() => {
+        parameters: Type.Object({ name, description, instructions }, object),
+        execute: ({ name, description, instructions }, api, context) => respond(async () => {
           context.abortSignal?.throwIfAborted();
-          return service().create(callKey(api), draft);
+          return toolProfile(await service().create(callKey(api), { name, description, instructions }));
         }),
       }),
       defineTool({
         name: "assistant_update", replay: "unsafe",
-        description: "Update only the supplied settings of a persistent assistant, preserving its chat and memory. For instruction edits, read the full current instructions with assistant_get, then pass the full revised text. Use emoji=null to reset the avatar.",
+        description: "Update only the supplied settings of a persistent assistant, preserving its chat and memory. For instruction edits, read the full current instructions with assistant_get, then pass the full revised text.",
         parameters: Type.Object({ assistantId, name: Type.Optional(name), description: Type.Optional(description),
-          instructions: Type.Optional(instructions), emoji: Type.Optional(Type.Union([emoji, Type.Null()])) }, object),
-        execute: ({ assistantId, ...patch }, _api, context) => respond(() => {
+          instructions: Type.Optional(instructions) }, object),
+        execute: ({ assistantId, name, description, instructions }, _api, context) => respond(async () => {
           context.abortSignal?.throwIfAborted();
-          return service().patch(assistantId, patch);
+          const patch = { ...name === undefined ? {} : { name },
+            ...description === undefined ? {} : { description }, ...instructions === undefined ? {} : { instructions } };
+          return toolProfile(await service().patch(assistantId, patch));
         }),
       }),
       defineTool({

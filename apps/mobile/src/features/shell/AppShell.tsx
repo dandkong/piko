@@ -1,7 +1,8 @@
+import type { AssistantAvatarId } from "../../../../../shared/assistants";
+import { AssistantAvatar } from "./AssistantAvatar";
 import { Menu } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import {
-  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -62,7 +63,7 @@ export function AppShell({
   onCloseMenu?: () => void;
   wide: boolean;
   status: string;
-  identity?: { name: string; emoji?: string };
+  identity?: { name: string; avatarId?: AssistantAvatarId };
   toastMessage?: FeedbackToastMessage;
   footerHeight: number;
   onHeaderHeightChange: (height: number) => void;
@@ -155,31 +156,6 @@ export function AppShell({
   );
 }
 
-function Mascot({ size }: { size: number }) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ width: size, height: size }}>
-      <View
-        style={{
-          position: "absolute",
-          top: size * 0.15,
-          left: size * 0.12,
-          width: size * 0.76,
-          height: size * 0.76,
-          borderRadius: size,
-          backgroundColor: colors.mascot,
-        }}
-      />
-      <Image
-        source={require("../../../assets/mascot.png")}
-        resizeMode="contain"
-        style={{ width: size, height: size }}
-        accessible={false}
-      />
-    </View>
-  );
-}
-
 function AgentHeader({
   topInset,
   status,
@@ -191,7 +167,7 @@ function AgentHeader({
 }: {
   topInset: number;
   status: string;
-  identity?: { name: string; emoji?: string };
+  identity?: { name: string; avatarId?: AssistantAvatarId };
   menuOpen: boolean;
   onOpenMenu?: () => void;
   onNameHeightChange: (height: number) => void;
@@ -218,7 +194,7 @@ function AgentHeader({
         </IconButton>
       )}
       <View pointerEvents="none" style={styles.identity}>
-        {identity ? <View style={{ width: identityLayout.mascotSize, height: identityLayout.mascotSize, alignItems: "center", justifyContent: "center" }}><Text style={{ fontSize: 38 }}>{identity.emoji || "🤖"}</Text></View> : <Mascot size={identityLayout.mascotSize} />}
+        <AssistantAvatar avatarId={identity?.avatarId} size={identityLayout.mascotSize} />
         <View style={styles.identitySlot}>
           <View testID="chat-identity-capsule" style={styles.identityCapsule}>
             <Text testID="chat-identity-name" numberOfLines={1} style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>{identity?.name ?? "Piko"}</Text>

@@ -1,8 +1,9 @@
+import { AssistantAvatar } from "./AssistantAvatar";
 import type { GestureResponderEvent } from "react-native";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Plus, Settings } from "lucide-react-native";
-import { assistantKey, ASSISTANT_EMOJIS, ASSISTANT_NAME_LIMIT, ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_INSTRUCTIONS_LIMIT, type AssistantDetail, type AssistantListItem, type AssistantDraft, type AssistantSummary } from "../../../../../shared/assistants";
+import { assistantKey, ASSISTANT_AVATARS, DEFAULT_ASSISTANT_AVATAR, ASSISTANT_NAME_LIMIT, ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_INSTRUCTIONS_LIMIT, type AssistantDetail, type AssistantListItem, type AssistantDraft, type AssistantSummary } from "../../../../../shared/assistants";
 import { apiFetch, readJson } from "../../api/client";
 import { createUuidV4 } from "../../utils/uuid";
 import { radii, useTheme, useThemeStyles, type ThemeColors } from "../../theme";
@@ -20,13 +21,13 @@ import { AnchoredMenuContent } from "../../components/AnchoredMenu";
 import { AssistantSettingsCard } from "./AssistantModelSettings";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
 
-const emojiRowHeight = 38;
+const avatarRowHeight = 52;
 const pickerPadding = 6;
 const pickerChrome = (pickerPadding + 1) * 2; // Inner padding and border on both sides.
-const emojiRowPeek = 24;
+const avatarRowPeek = 24;
 
 const hiddenToken = "••••••••";
-const blank: AssistantDraft = { name: "", description: "", instructions: "", emoji: "🤖" };
+const blank: AssistantDraft = { name: "", description: "", instructions: "", avatarId: DEFAULT_ASSISTANT_AVATAR };
 const path = (id: string) => `/api/assistants/${encodeURIComponent(id)}`;
 async function json<T>(url: string, method = "GET", body?: unknown, timeoutMs = 10000): Promise<T> {
   return readJson<T>(await apiFetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), timeoutMs }));
@@ -73,7 +74,7 @@ export function AssistantList({ assistants, unreadAssistantKeys, activeAssistant
   useEffect(() => { setMenu(undefined); }, [width, height]);
   return <View style={{ gap: 2 }}><View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10 }}><Text style={{ color: colors.muted, fontSize: 14 }}>{t("assistant.title")}</Text><Pressable accessibilityRole="button" accessibilityLabel={t("assistant.new")} onPress={onCreateAssistant} style={{ padding: 10 }}><Plus size={19} color={colors.text} /></Pressable></View>
     {assistantError ? <Text onPress={onRefreshAssistants} style={{ color: colors.danger, padding: 12 }}>{assistantError} · {t("side.reload")}</Text> : null}
-    {assistants.map(a => <ConversationNavRow key={a.id} title={a.name} emoji={a.emoji || "🤖"}
+    {assistants.map(a => <ConversationNavRow key={a.id} title={a.name} avatarId={a.avatarId ?? DEFAULT_ASSISTANT_AVATAR}
       busy={a.busy} unread={unreadAssistantKeys.has(assistantKey(a.id))} statusTestID="assistant-chat"
       label={a.name} selected={activeAssistantId === a.id} onPress={event => onSelectAssistant(a.id, event)} testID={`assistant-chat-${a.id}`}
       menuRef={node => { if (node) anchors.current.set(a.id, node); else anchors.current.delete(a.id); }}
@@ -114,7 +115,7 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
       const maxX = width - insets.right - 12;
       const menuWidth = Math.min(304, maxX - minX);
       if (menuWidth <= 0) return;
-      const maxHeight = pickerChrome + 4 * emojiRowHeight + emojiRowPeek;
+      const maxHeight = pickerChrome + 4 * avatarRowHeight;
       const below = y + anchorHeight + 6;
       const belowSpace = height - insets.bottom - 12 - below;
       const aboveSpace = y - insets.top - 18;
@@ -123,20 +124,20 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
       const contentHeight = availableHeight - pickerChrome;
       if (contentHeight <= 0) return;
       // When a short viewport nearly fits a whole number of rows, leave a visible partial row.
-      const remainder = contentHeight % emojiRowHeight;
-      const menuHeight = contentHeight >= 2 * emojiRowHeight && remainder < emojiRowPeek
-        ? availableHeight - remainder - emojiRowHeight + emojiRowPeek
+      const remainder = contentHeight % avatarRowHeight;
+      const menuHeight = contentHeight >= 2 * avatarRowHeight && remainder < avatarRowPeek
+        ? availableHeight - remainder - avatarRowHeight + avatarRowPeek
         : availableHeight;
       setPicker({ left: Math.max(minX, Math.min(maxX - menuWidth, x + (anchorWidth - menuWidth) / 2)),
         top: useBelow ? below : y - menuHeight - 6, width: menuWidth, height: menuHeight });
     });
   };
-  const columns = picker ? Math.max(1, Math.min(8, Math.floor((picker.width - pickerChrome) / 34))) : 8;
-  const emojiCellWidth = `${100 / columns}%` as const;
+  const columns = picker ? Math.max(1, Math.min(4, Math.floor((picker.width - pickerChrome) / 52))) : 4;
+  const avatarCellWidth = `${100 / columns}%` as const;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const requestId = useRef(createUuidV4());
   const lastCreateDraft = useRef<string | undefined>(undefined);
-  useEffect(() => { if (id === "new") return; let active = true; void json<AssistantDetail>(path(id)).then(a => { if (!active) return; const value = { name: a.name, description: a.description, instructions: a.instructions, emoji: a.emoji || "🤖" }; setDraft(value); setInitial(value); setTelegramBotBound(!!a.telegramBotBound); setTelegramBotUsername(a.telegramBotUsername); setLoaded(true); }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); }); return () => { active = false; }; }, [id]);
+  useEffect(() => { if (id === "new") return; let active = true; void json<AssistantDetail>(path(id)).then(a => { if (!active) return; const value = { name: a.name, description: a.description, instructions: a.instructions, avatarId: a.avatarId ?? DEFAULT_ASSISTANT_AVATAR }; setDraft(value); setInitial(value); setTelegramBotBound(!!a.telegramBotBound); setTelegramBotUsername(a.telegramBotUsername); setLoaded(true); }).catch(e => { if (active) setError(e instanceof Error ? e.message : t("assistant.loadFailed")); }); return () => { active = false; }; }, [id]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || telegramBotToken !== undefined;
   const close = () => { if (busy) return; if (picker) { closePicker(); return; } onClose(); };
   useDismissOnBack(!confirmDelete && !picker, close, { capture: true });
@@ -161,7 +162,7 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
       onClose={close} closeLabel={t("common.close")} testID="assistant-settings-sheet">
       <View style={styles.content}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarEmoji}>{draft.emoji || "🤖"}</Text>
+          <AssistantAvatar avatarId={draft.avatarId} size={56} />
           <View ref={avatarAnchor} collapsable={false}>
             <TextButton label={t("assistant.avatar")} disabled={!loaded || busy} accessibilityState={{ expanded: !!picker }} onPress={openPicker}>
               <Text style={styles.buttonText}>{t("assistant.avatar")}</Text>
@@ -201,10 +202,10 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
         <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} onPress={closePicker} style={StyleSheet.absoluteFill} />
         <View style={[styles.picker, picker]} testID="assistant-avatar-picker">
           <AppScrollView style={styles.pickerScroll} contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled">
-            {ASSISTANT_EMOJIS.map(emoji => <TactilePressable key={emoji} accessibilityRole="button" accessibilityLabel={emoji}
-              selected={emoji === draft.emoji} variant="plain" style={{ width: emojiCellWidth }} faceStyle={styles.emojiFace}
-              onPress={() => { setDraft(d => ({ ...d, emoji })); closePicker(); }}>
-              <Text style={styles.emoji}>{emoji}</Text>
+            {ASSISTANT_AVATARS.map((avatarId, index) => <TactilePressable key={avatarId} accessibilityRole="button" accessibilityLabel={t("assistant.avatarChoice", { number: index + 1 })}
+              selected={avatarId === draft.avatarId} variant="plain" style={{ width: avatarCellWidth }} faceStyle={[styles.avatarFace, avatarId === draft.avatarId && styles.avatarSelected]}
+              onPress={() => { setDraft(d => ({ ...d, avatarId })); closePicker(); }}>
+              <AssistantAvatar avatarId={avatarId} size={40} />
             </TactilePressable>)}
           </AppScrollView>
         </View>
@@ -222,7 +223,6 @@ export function AssistantEditor({ id, onClose, onSaved, onDeleted }: { id: strin
 const createEditorStyles = (colors: ThemeColors) => StyleSheet.create({
   content: { gap: 16 },
   avatar: { alignItems: "center", gap: 6, paddingTop: 8 },
-  avatarEmoji: { fontSize: 42 },
   field: { gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
   label: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: "600" },
   name: { width: 280, maxWidth: "64%", flexShrink: 1 },
@@ -235,6 +235,6 @@ const createEditorStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.panel, shadowColor: "#000000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.16, shadowRadius: 14, elevation: 8 },
   grid: { flexDirection: "row", flexWrap: "wrap" },
   pickerScroll: { flex: 1, minHeight: 0 },
-  emojiFace: { minHeight: emojiRowHeight, alignItems: "center", justifyContent: "center", borderRadius: radii.control },
-  emoji: { fontSize: 20 },
+  avatarFace: { minHeight: avatarRowHeight, alignItems: "center", justifyContent: "center", borderRadius: radii.control },
+  avatarSelected: { borderWidth: 1, borderColor: colors.text },
 });
