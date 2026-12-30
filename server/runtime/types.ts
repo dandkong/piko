@@ -5,7 +5,6 @@ import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult 
 import type { AssistantMessageSender, ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
 import type { CompactionEvent, CompactionResult, RuntimeDescription, RuntimeSelection } from "../../shared/runtime";
 import type { TaskExecutionDetail, AssistantTask, AssistantTaskCommand, AssistantTaskDetail, AssistantTaskReceipt } from "../../shared/tasks";
-import type { GeneratePost, Post, PostGeneration, PostPage } from "../../shared/posts";
 /** Runtime facts. Transport snapshots and channel-specific rendering instructions do not belong here. */
 export type SessionEvent =
   | MessageEvent
@@ -59,14 +58,6 @@ export type WorkspaceSkillDetail = {
   body: string;
   disableModelInvocation: boolean;
 };
-export interface PostsRuntime {
-  list(before?: string, limit?: number): Promise<PostPage>;
-  read(id: string): Promise<Post>;
-  remove(id: string): Promise<void>;
-  generate(command: GeneratePost): Promise<PostGeneration>;
-  generation(id: string): Promise<PostGeneration>;
-  stop(id: string): Promise<PostGeneration>;
-}
 /** Conversation control and observation; the runtime owns each session's lifetime. */
 export interface ConversationRuntime {
   createSession(conversationId?: string): Promise<ChatSession>;
@@ -77,7 +68,6 @@ export interface ConversationRuntime {
   stop(commandId?: string, conversationId?: string): Promise<boolean>;
 }
 export interface TasksRuntimeAccess { tasks(): Promise<AssistantTasksRuntime>; }
-export interface PostsRuntimeAccess { posts(): Promise<PostsRuntime>; }
 export interface WorkspaceRuntimeAccess {
   subagents(conversationId?: string): Promise<AssistantSubagentsRuntime>;
   skill(name: string): Promise<WorkspaceSkillDetail | undefined>;
@@ -112,7 +102,7 @@ export interface AssistantsRuntime {
   };
 }
 /** The application composition root owns one runtime and its lifecycle. */
-export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess, PostsRuntimeAccess,
+export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
   peerMessaging: import("../channels/peers/channel").PeerRuntime;
   appEvents(): Promise<import("../app-events/hub").AppEventSource>;

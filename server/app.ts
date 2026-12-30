@@ -11,8 +11,6 @@ import { AssistantTaskError } from "./domain/tasks";
 import { HttpError, json, withCors } from "./http";
 import type { createAuth } from "./auth";
 import { taskRequest } from "./tasks/http";
-import { postRequest } from "./posts/http";
-import { PostError } from "./domain/posts";
 import { chatRequest } from "./chat/http";
 import { appEventsStream } from "./app-events/stream";
 import { sideChatRequest } from "./side-chats/http";
@@ -92,7 +90,6 @@ export function createApp({
       if (request.method === "GET" && url.pathname === APP_EVENTS_PATH)
         return finish(appEventsStream(request, await runtime.appEvents()));
       const response =
-        (await postRequest(request, runtime, config.maxRequestBytes)) ??
         (await settingsRequest(request, runtime)) ??
         (await sideChatRequest(request, runtime, id => chats.forget(id))) ??
         (await assistantRequest(request, runtime, config.maxRequestBytes, id => chats.forgetAssistant(id), assistantBots)) ??
@@ -127,7 +124,7 @@ export function createApp({
     } catch (error) {
       const status =
         error instanceof HttpError ||
-        error instanceof AssistantTaskError || error instanceof PostError ||
+        error instanceof AssistantTaskError ||
         error instanceof SideChatError || error instanceof AssistantError || error instanceof ModelConfigurationError || error instanceof StorageDeletionBlocked
           ? error.status
           : error instanceof RuntimeBusyError
@@ -135,8 +132,7 @@ export function createApp({
             : 503;
       const code = error instanceof ModelConfigurationError ? "model_unavailable"
         : error instanceof RuntimeBusyError ? "runtime_busy"
-          : error instanceof PostError ? error.code
-            : error instanceof StorageDeletionBlocked ? "deletion_blocked" : undefined;
+          : error instanceof StorageDeletionBlocked ? "deletion_blocked" : undefined;
       return finish(json({
         error: status >= 500 ? "服务暂时不可用，请稍后重试。" : error instanceof Error ? error.message : "请求未完成。",
         ...(code && { code }),

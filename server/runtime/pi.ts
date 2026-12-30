@@ -55,9 +55,6 @@ import { assistantModelSettings, readAssistantModelPatch } from "./assistant-mod
 import { ModelSettingsStore, SettingsValidationError } from "../settings/configuration";
 import type { SaveModelSettings } from "../../shared/settings";
 import type { ModelProfile } from "../config/schema";
-import { createPostsExtension } from "./posts/generation";
-import { createPostTools } from "./posts/tools";
-import { PostsService } from "./posts/service";
 import { StorageRetentionService } from "./storage-retention";
 import { AttachmentStore } from "../attachments/store";
 import { createSentAttachmentTools } from "./sent-attachments";
@@ -81,7 +78,6 @@ class PikoRuntime {
   private readonly settingsStore: ModelSettingsStore;
   private searchConfigured = false;
   private tasks!: DurableAssistantTasks;
-  private posts!: PostsService;
   private memoryTask!: ReturnType<typeof createMemoryCurationExtension>["task"];
   private readonly memorySessions = new Map<ConversationId, DurableChatSession>();
   private wiki?: WikiCurationService;
@@ -141,10 +137,6 @@ class PikoRuntime {
       mainAgent: () => this.main.native.agent(ctx), background, coding });
     const web = createWebTools(env, { settings: settings.tools });
     const sessionSearch = createSessionSearchTools(() => this.storage);
-    const postTools = createPostTools();
-    const postResearchTools = createPostTools({ includeSearch: false, recentOnlyRead: true });
-    const posts = createPostsExtension({ workspace: this.paths.workspace,
-      background, web: web.extension, history: sessionSearch, posts: postResearchTools });
     this.searchConfigured = web.searchConfigured;
     const registry = createRegistry();
     for (const extension of [
@@ -161,8 +153,6 @@ class PikoRuntime {
       wiki.extension,
       sessionSearch,
       createSentAttachmentTools(new AttachmentStore(join(this.paths.state, "attachments"))),
-      postTools,
-      posts.extension,
     ])
       registry.install(extension);
     this.mcp = new McpManager(readMcpConfig(this.paths.home), env, this.paths.workspace, registry);
@@ -203,7 +193,6 @@ class PikoRuntime {
       this.notices = new ConversationNotices(harness, this.events.publish);
       await this.notices.start();
       this.main = await this.session();
-      this.posts = new PostsService(harness, posts.task, background, opened.maintenance, () => this.main.refreshObservation());
       this.tasks = new DurableAssistantTasks(
         harness,
         this.paths.workspace,
@@ -221,7 +210,6 @@ class PikoRuntime {
       await this.tasks.recoverDeletions();
       harness.resume();
       await this.assistants.recoverDeletions();
-      this.posts.start();
       this.tasks.start();
       const activeAssistants = await harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting).map(item => item.conversationId as ConversationId), ctx);
       for (const id of activeAssistants) {
@@ -331,9 +319,6 @@ class PikoRuntime {
   }
   tasksService() {
     return this.tasks;
-  }
-  postsService() {
-    return this.posts;
   }
   subagentsService(conversationId?: string): AssistantSubagentsRuntime {
     const owner = conversationId === undefined ? ROOT_CONVERSATION_ID : Number(conversationId) as ConversationId;
@@ -473,7 +458,6 @@ class PikoRuntime {
       await this.wiki?.close();
       try {
         await this.retention?.close();
-        await this.posts?.close();
         await this.sideChats?.close();
         await this.assistants?.close();
         this.notices?.close();
@@ -523,7 +507,6 @@ export function createPiRuntime(
     peerMessaging: { contacts: async () => (await get()).peerContacts(), receive: async message => (await get()).receivePeerMessage(message) },
     appEvents: async () => (await get()).events,
     tasks: async () => (await get()).tasksService(),
-    posts: async () => (await get()).postsService(),
     subagents: async conversationId => (await get()).subagentsService(conversationId),
     skill: async name => (await get()).skill(name),
     assistants: {

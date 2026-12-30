@@ -10,7 +10,6 @@ import {
 import { Type } from "typebox";
 import { AssistantDefinitions } from "./assistants";
 import { compareSearchHits, historyAroundPiMessage, inputsFromStorage, searchPiHistory, type SessionSearchHit } from "./pi-history";
-import { postHistoryScope } from "./posts/documents";
 import { sideChats } from "./side-chats";
 import { isActiveChat } from "./subagents/delegations";
 
@@ -27,12 +26,8 @@ function failure(message: string): ToolExecutionResult {
   return { ...output({ status: "error", error: message }), isError: true };
 }
 
-/** Background research keeps its existing main-chat-only grant. */
 async function searchScope(tx: Tx, caller: ConversationId): Promise<ConversationId[] | undefined> {
-  if (!await isActiveChat(tx, caller)) {
-    const grant = await postHistoryScope(tx, caller);
-    return grant ? [grant.conversationId] : undefined;
-  }
+  if (!await isActiveChat(tx, caller)) return undefined;
   const assistants = (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting);
   const sides = (await sideChats(tx)).filter(item => item.archivedAt === null);
   return [ROOT_CONVERSATION_ID, ...assistants.map(item => item.conversationId as ConversationId),
@@ -87,9 +82,7 @@ export function createSessionSearchTools(storage: () => Storage) {
         return await api.commit(async tx => {
           const caller = api.conversationId;
           const id = Number(args.conversationId) as ConversationId;
-          const allowed = Number.isSafeInteger(id) && (await isActiveChat(tx, caller)
-            ? await isActiveChat(tx, id)
-            : (await postHistoryScope(tx, caller))?.conversationId === id);
+          const allowed = Number.isSafeInteger(id) && await isActiveChat(tx, caller) && await isActiveChat(tx, id);
           if (!allowed) return failure("Conversation not found or unavailable to this session.");
           const inputs = await inputsFromStorage(storage(), id);
           const history = await historyAroundPiMessage(tx, inputs, args.messageId, HISTORY_LIMIT, id);

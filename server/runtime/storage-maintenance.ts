@@ -2,11 +2,9 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { defineDoc, defineDocFamily, ROOT_CONVERSATION_ID, type DocumentRecord, type Harness, type Storage, type TaskRecord, type Tx } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION, type SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
 import { BACKGROUND_REPORT_REQUEST_PREFIX } from "./input-origin";
-import { PostError } from "../domain/posts";
 import { ANCHOR_KIND, REPORTER_KIND } from "./subagents/documents";
 import { SideChatError } from "./side-chats";
 import { StorageDeletion, StorageDeletionBlocked, type StorageDeletionPlan } from "./storage-deletion";
-import { POSTS_GENERATION_KIND, PublishedPost } from "./posts/documents";
 
 const StorageCleanup = defineDoc<{ required: boolean }>({
   kind: "piko.storage-cleanup", version: 1, scope: "session", initial: () => ({ required: false }),
@@ -18,7 +16,7 @@ type NativeTask = TaskRecord<unknown, unknown, unknown>;
 type Graph = { conversations: ConversationRow[]; tasks: NativeTask[] };
 export type SideChatDeletion = StorageDeletionPlan & { id: number; retired: boolean };
 export type TaskStorageDeletion = StorageDeletionPlan & { taskId: string };
-export type RetentionTarget = { kind: "delegation" | "memory" | "posts"; taskId: number };
+export type RetentionTarget = { kind: "delegation" | "memory"; taskId: number };
 
 /** Same connection and Harness mutation line as Durable. Product code chooses the
  * roots/extra receipts; ownership traversal, safety, retirement, purge and recovery
@@ -122,33 +120,6 @@ export class StorageMaintenance {
       if (record.retiredAt !== undefined || receipt?.id === taskId || receipt?.hash === "" && receipt.id === "") plan.documents.push(Number(record.id));
     }
     return { ...plan, taskId };
-  }
-
-  async planPost(id: number): Promise<StorageDeletionPlan> {
-    const row = await this.database.get<{ record: string }>("SELECT record FROM entries WHERE id=?", id);
-    if (!row) return { conversations: [], tasks: [], documents: [], entries: [] }; // safe DELETE retry
-    const entry = JSON.parse(row.record);
-    if (!PublishedPost.is(entry) || entry.conversationId !== ROOT_CONVERSATION_ID || entry.model || entry.head)
-      throw new PostError("帖子不存在。", 404);
-    const graph = await this.graph();
-    // A fork sees parent entries, including app entries. Never silently alter its inherited history.
-    if (graph.conversations.some(conversation => conversation.parent === ROOT_CONVERSATION_ID &&
-      (conversation.forkAt === null || conversation.forkAt >= id)))
-      throw new StorageDeletionBlocked("Another conversation inherits this post; deletion requires an explicit fork policy.");
-    const generation = graph.tasks.find(task => task.id === entry.data.generationTaskId);
-    if (generation && (generation.kind !== POSTS_GENERATION_KIND || generation.conversationId !== ROOT_CONVERSATION_ID))
-      throw new StorageDeletionBlocked("The post generation binding is invalid.");
-    const plan = await this.owned(graph, [], generation ? [generation.id] : []);
-    plan.entries.push(id);
-    await this.postReceipts(plan);
-    return plan;
-  }
-  private async postReceipts(plan: StorageDeletionPlan) {
-    for (const record of await this.documentRecords()) if (record.kind === "piko.posts-request" &&
-      record.scope.kind === "conversation" && record.scope.conversationId === ROOT_CONVERSATION_ID) {
-      const receipt = await this.value(record);
-      if (typeof receipt?.taskId === "number" && plan.tasks.includes(receipt.taskId)) plan.documents.push(Number(record.id));
-    }
   }
 
   /** Re-check at retirement AND physical deletion. Unrelated main-chat work can continue. */
@@ -259,15 +230,8 @@ export class StorageMaintenance {
   eraseTask(harness: Harness, taskId: string, executionConversations: readonly number[], preserveRequestId: string) {
     return this.serial(() => this.erasePlan(harness, () => this.planTask(taskId, executionConversations, preserveRequestId), true));
   }
-  erasePost(harness: Harness, id: number) {
-    return this.serial(async () => {
-      await this.erasePlan(harness, () => this.planPost(id), true);
-      await this.compactNow(harness);
-    });
-  }
-
-  /** Only known transient work: root delegations, per-conversation memory review, and unpublished post generations.
-   * Saved-task/side-chat executions and published post research follow their business owner instead. */
+  /** Only known transient work: root delegations and per-conversation memory review.
+   * Saved-task and side-chat executions follow their business owner instead. */
   async retentionCandidates(): Promise<RetentionTarget[]> {
     const graph = await this.graph();
     const result: RetentionTarget[] = [];
@@ -281,12 +245,6 @@ export class StorageMaintenance {
     if (task.state.status !== "terminal" || !task.background || task.owner !== undefined) return;
     if (task.kind === "piko.memory-curation" || task.kind === "piko.wiki-curation") return "memory";
     if (task.conversationId !== ROOT_CONVERSATION_ID && graph.conversations.some(row => row.id === task.conversationId)) return;
-    if (task.kind === POSTS_GENERATION_KIND) {
-      const post = await this.database.get<{ id: number }>(
-        "SELECT id FROM entries WHERE conversation_id=? AND json_extract(record,'$.kind')=? AND json_extract(record,'$.data.generationTaskId')=? LIMIT 1",
-        ROOT_CONVERSATION_ID, PublishedPost.kind, task.id);
-      if (!post) return "posts";
-    }
     if (task.kind !== ANCHOR_KIND) return;
     const children = graph.conversations.filter(row => row.owner_task_id === task.id);
     if (!children.length) return;
@@ -329,7 +287,6 @@ export class StorageMaintenance {
         "SELECT max(json_extract(message.value,'$.timestamp')) AS latest FROM entries e,json_each(e.record,'$.model') message WHERE e.conversation_id=?", id);
       if (row?.latest !== null && row?.latest !== undefined && row.latest > cutoff) return;
     }
-    if (target.kind === "posts") await this.postReceipts(plan);
     await this.assertIdle(plan);
     return plan;
   }

@@ -182,7 +182,7 @@ export function ArtifactsTab({ topInset, bottomInset, onPreview, onToast, visibl
         ? previous.filter(entry => entry.path !== deleted.path) : previous);
     } catch (cause) {
       ++requestVersion.current;
-      onToast(errorMessage(cause, t("posts.deleteUnconfirmed"), t));
+      onToast(errorMessage(cause, t("artifacts.deleteFailed"), t));
     } finally {
       deletingRef.current = undefined;
       setDeletingPath(undefined);

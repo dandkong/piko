@@ -11,7 +11,6 @@ import { TelegramMenus, TelegramMenuError, type TelegramCallback } from "./menus
 import { TelegramSubagentMenus } from "./subagent-menu";
 import { TelegramSkillMenus } from "./skills-menu";
 import { TelegramTaskMenus } from "./task-menu";
-import { TelegramPostMenus } from "./post-menu";
 import { WELCOME, busyMessage, formatHelp, formatRecent, formatStatus } from "./command-format";
 import { logWarn } from "../../logging";
 export { TELEGRAM_COMMANDS } from "./command-format";
@@ -24,11 +23,11 @@ export type TelegramMessage = {
 };
 
 export type TelegramRuntime = Pick<AppRuntime,
-  "posts" | "tasks" | "subagents" | "skill" | "isModelReady" | "settings" | "describe" | "configure" | "compact" | "assistants">;
+  "tasks" | "subagents" | "skill" | "isModelReady" | "settings" | "describe" | "configure" | "compact" | "assistants">;
 
 type Menus = {
   menus: TelegramMenus; subagentMenus: TelegramSubagentMenus; skillMenus: TelegramSkillMenus;
-  taskMenus: TelegramTaskMenus; postMenus: TelegramPostMenus;
+  taskMenus: TelegramTaskMenus;
 };
 export class TelegramChannel {
   private accepting = true;
@@ -64,14 +63,13 @@ export class TelegramChannel {
       subagentMenus: new TelegramSubagentMenus({ subagents: () => assistantId ? this.runtime.assistants.subagents(assistantId) : this.runtime.subagents() }, api),
       skillMenus: new TelegramSkillMenus(this.runtime, api),
       taskMenus: new TelegramTaskMenus(this.runtime, api),
-      postMenus: new TelegramPostMenus(() => this.runtime.posts(), api),
     };
   }
 
   handleCallback(callback: TelegramCallback): void {
     if (!this.accepting || callback.actorId !== this.identity.userId || callback.chatType !== "private" ||
       callback.chatId !== this.identity.userId || callback.business) return;
-    const { menus, subagentMenus, skillMenus, taskMenus, postMenus } = this.menus;
+    const { menus, subagentMenus, skillMenus, taskMenus } = this.menus;
     this.notificationChatId = callback.chatId;
     if (callback.data.startsWith("s:")) {
       this.track(subagentMenus.handle(callback));
@@ -79,8 +77,6 @@ export class TelegramChannel {
       this.track(skillMenus.handle(callback));
     } else if (callback.data.startsWith("t:")) {
       this.track(taskMenus.handle(callback));
-    } else if (callback.data.startsWith("o:")) {
-      this.track(postMenus.handle(callback));
     } else {
       this.track(menus.handle(callback).catch(async error => {
         if (!(error instanceof TelegramMenuError)) throw error;
@@ -212,8 +208,6 @@ export class TelegramChannel {
       await menus.subagentMenus.open(message); return;
     } else if (command === "task") {
       await menus.taskMenus.open(message); return;
-    } else if (command === "posts") {
-      await menus.postMenus.open(message); return;
     } else if (command === "skills") {
       await menus.skillMenus.open(message); return;
     } else if (command === "compact") {
