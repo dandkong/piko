@@ -10,21 +10,8 @@ import { useTranslation } from "../../i18n";
 
 type Day = DailyPage["items"][number];
 
-/** Dates are calendar labels from filenames, not instants in the reader's time zone. */
 const Entry = memo(function Entry({ day }: { day: Day }) {
-  const { language } = useTranslation();
-  const { colors } = useTheme();
-  const date = new Date(`${day.date}T00:00:00Z`);
-  const valid = Number.isFinite(date.getTime()) && date.toISOString().startsWith(day.date);
-  const label = valid ? date.toLocaleDateString(language, {
-    timeZone: "UTC", month: "long", day: "numeric",
-    ...(date.getUTCFullYear() !== new Date().getFullYear() && { year: "numeric" }),
-  }) : day.date;
-  const weekday = valid ? date.toLocaleDateString(language, { timeZone: "UTC", weekday: "short" }) : "";
-  return <View testID={`daily-entry-${day.date}`} style={{ paddingVertical: 18, gap: 8 }}>
-    <Text accessibilityRole="header" selectable style={{ fontSize: 17, fontWeight: "600", lineHeight: 26, color: colors.text }}>
-      {label}{weekday && <Text style={{ fontSize: 13, fontWeight: "400", color: colors.muted }}>{`   ${weekday}`}</Text>}
-    </Text>
+  return <View testID={`daily-entry-${day.date}`} style={{ paddingVertical: 18 }}>
     <MarkdownContent content={day.content} />
   </View>;
 });
