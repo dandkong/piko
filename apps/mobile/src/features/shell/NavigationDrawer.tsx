@@ -1,5 +1,5 @@
 import type { GestureResponderEvent } from "react-native";
-import { Settings, SquarePen } from "lucide-react-native";
+import { Plus, Settings } from "lucide-react-native";
 import {
   ScrollView,
   StyleSheet,
@@ -80,18 +80,63 @@ function NavigationPanel({
   const insets = useSafeAreaInsets();
   const { mainAssistant, mainUnread, assistantError, onRefreshAssistants } = sideChatActions;
   const mainActive = activeTab === "Chat" && !sideChatActions.activeSideChatId && !sideChatActions.activeAssistantId;
+  const { height } = useWindowDimensions();
+  // In short windows let the page links scroll too, so the conversation list stays usable.
+  const scrollFooter = height - insets.top - insets.bottom < 400;
+  const footer = (
+    <View style={[styles.footer, { paddingBottom: Math.max(12, insets.bottom) }]}>
+      <View style={styles.divider} />
+      <View style={styles.tabList}>
+        {navigation.filter(item => item.label !== "Chat").map(({ label, title, icon: Icon, hint }) => {
+          const active = label === activeTab;
+          return (
+            <TactilePressable
+              key={label}
+              accessibilityRole="tab"
+              accessibilityLabel={t(title)}
+              accessibilityHint={t(hint)}
+              accessibilityState={{ selected: active }}
+              onPress={event => onSelectTab(label, event)}
+              scaleTo={1}
+              selected={active}
+              style={styles.tabRowHit}
+              faceStyle={styles.tabRow}
+              testID={`drawer-tab-${label}`}
+              variant="plain"
+            >
+              <Icon size={22} strokeWidth={1.8} color={colors.text} />
+              <Text
+                style={[styles.tabLabel, active && styles.tabLabelActive]}
+              >
+                {t(title)}
+              </Text>
+            </TactilePressable>
+          );
+        })}
+      </View>
+      <View style={styles.divider} />
+      <TactilePressable
+        accessibilityRole="button"
+        accessibilityLabel={t("navigation.settings")}
+        accessibilityHint={t("navigation.openSettings")}
+        onPress={onOpenSettings}
+        scaleTo={1}
+        style={styles.tabRowHit}
+        faceStyle={styles.tabRow}
+        testID="drawer-settings"
+      >
+        <Settings size={22} strokeWidth={1.8} color={colors.text} />
+        <Text style={styles.tabLabel}>{t("navigation.settings")}</Text>
+      </TactilePressable>
+    </View>
+  );
   return (
     <View
       accessibilityViewIsModal={modal}
-      style={[styles.panel, docked ? styles.docked : styles.sliding, { width }]}
+      style={[styles.panel, docked ? styles.docked : styles.sliding, { width, paddingTop: insets.top + 12 }]}
       testID={docked ? "desktop-sidebar" : "navigation-drawer"}
     >
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 12 }]}
-        showsVerticalScrollIndicator={false}
-        style={styles.scroll}
-        testID={docked ? "desktop-sidebar-scroll" : undefined}
-      >
+      <View style={styles.header}>
         {mainAssistant ? (
           <AssistantNavRow
             title={mainAssistant.name}
@@ -116,65 +161,54 @@ function NavigationPanel({
             testID="main-assistant-error"
           />
         ) : null}
-
-        {(mainAssistant || assistantError) ? <View style={styles.firstDivider} /> : null}
-
-        <View style={styles.tabList}>
-          {navigation.filter(item => item.label !== "Chat").map(({ label, title, icon: Icon, hint }) => {
-            const active = label === activeTab;
-            return (
-              <TactilePressable
-                key={label}
-                accessibilityRole="tab"
-                accessibilityLabel={t(title)}
-                accessibilityHint={t(hint)}
-                accessibilityState={{ selected: active }}
-                onPress={event => onSelectTab(label, event)}
-                scaleTo={1}
-                selected={active}
-                style={styles.tabRowHit}
-                faceStyle={styles.tabRow}
-                testID={`drawer-tab-${label}`}
-                variant="plain"
-              >
-                <Icon size={22} strokeWidth={1.8} color={colors.text} />
-                <Text
-                  style={[styles.tabLabel, active && styles.tabLabelActive]}
-                >
-                  {t(title)}
-                </Text>
-              </TactilePressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.divider} />
-
-        <AssistantList {...sideChatActions} />
-        <View style={styles.divider} />
-        <SideChatList {...sideChatActions} />
-      </ScrollView>
-
-      <View style={styles.footer}>
-        <IconButton
-          hint={t("navigation.openSettings")}
-          label={t("navigation.settings")}
-          onPress={onOpenSettings}
-        >
-          <Settings size={20} strokeWidth={1.8} color={colors.text} />
-        </IconButton>
-        <IconButton
-          hint={t("navigation.newSideChatHint")}
-          label={t("navigation.newSideChat")}
-          onPress={
-            sideChatActions.onCreateSideChat && !sideChatActions.sideChatBusy
-              ? () => void sideChatActions.onCreateSideChat?.()
-              : undefined
-          }
-        >
-          <SquarePen size={20} strokeWidth={1.8} color={colors.text} />
-        </IconButton>
       </View>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+        testID={docked ? "desktop-sidebar-scroll" : undefined}
+      >
+        <View style={styles.conversations}>
+          <ConversationHeading
+            title={t("assistant.title")}
+            label={t("assistant.new")}
+            onPress={sideChatActions.onCreateAssistant}
+            testID="assistant-create-button"
+          />
+          <AssistantList {...sideChatActions} />
+          <ConversationHeading
+            separated
+            title={t("side.title")}
+            label={t("navigation.newSideChat")}
+            hint={t("navigation.newSideChatHint")}
+            onPress={sideChatActions.sideChatBusy ? undefined : sideChatActions.onCreateSideChat}
+            testID="side-chat-create-button"
+          />
+          <SideChatList {...sideChatActions} />
+        </View>
+        {scrollFooter && footer}
+      </ScrollView>
+      {!scrollFooter && footer}
+    </View>
+  );
+}
+
+function ConversationHeading({ title, label, hint, onPress, testID, separated }: {
+  title: string;
+  label: string;
+  hint?: string;
+  separated?: boolean;
+  onPress?: () => void;
+  testID: string;
+}) {
+  const { colors } = useTheme();
+  const styles = useThemeStyles(createStyles);
+  return (
+    <View style={[styles.heading, separated && styles.nextHeading]}>
+      <Text style={styles.headingTitle}>{title}</Text>
+      <IconButton label={label} hint={hint} onPress={onPress} variant="plain" size="sm" testID={testID}>
+        <Plus size={19} strokeWidth={1.8} color={colors.text} />
+      </IconButton>
     </View>
   );
 }
@@ -196,13 +230,20 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.drawerEdge,
   },
-  scroll: {
-    flex: 1,
+  header: { paddingHorizontal: 12, paddingBottom: 8 },
+  scroll: { flex: 1, minHeight: 0 },
+  scrollContent: { flexGrow: 1 },
+  conversations: { flexGrow: 1, gap: 2, paddingHorizontal: 12, paddingBottom: 8 },
+  heading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 10,
+    paddingRight: 4,
   },
-  scrollContent: {
-    paddingHorizontal: 12,
-    paddingBottom: 16,
-  },
+  nextHeading: { marginTop: 12 },
+  headingTitle: { color: colors.muted, fontSize: 14 },
+  footer: { paddingHorizontal: 12, gap: 6 },
   tabList: {
     gap: 2,
   },
@@ -228,41 +269,10 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   tabLabelActive: {
     fontWeight: "600",
   },
-  firstDivider: {
-    height: 1,
-    marginHorizontal: 10,
-    marginVertical: 12,
-    backgroundColor: colors.line,
-  },
   divider: {
     height: 1,
     marginHorizontal: 10,
-    marginVertical: 16,
     backgroundColor: colors.line,
-  },
-  empty: {
-    paddingHorizontal: 10,
-    paddingTop: 6,
-    paddingBottom: 10,
-    gap: 4,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: colors.text,
-  },
-  emptyHint: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.muted,
-  },
-  footer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 22,
   },
   });
 }

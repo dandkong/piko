@@ -1,14 +1,14 @@
 import type { GestureResponderEvent } from "react-native";
 import { Trash2, Pencil, RefreshCw } from "lucide-react-native";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Modal, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Modal, View, useWindowDimensions } from "react-native";
 import { DEFAULT_SIDE_CHAT_TITLE, SIDE_CHAT_TITLE_LIMIT, type SideChat } from "../../../../../shared/side-chats";
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
 import { TextInputDialogContent } from "../../components/TextInputDialog";
 import { AnchoredMenuContent } from "../../components/AnchoredMenu";
 import { ConversationNavRow } from "./ConversationNavRow";
 import { useDismissOnBack } from "../../hooks/useDismissOnBack";
-import { useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors } from "../../theme";
+import { useTheme } from "../../theme";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useTranslation } from "../../i18n";
 
@@ -24,13 +24,11 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
   onRefreshSideChats, onSelectSideChat, onRenameSideChat, onGenerateSideChatTitle, onDeleteSideChat }: SideChatActions) {
   const { colors } = useTheme();
   const { t } = useTranslation();
-  const styles = useThemeStyles(createStyles);
   const [menu, setMenu] = useState<{ chat: SideChat; left: number; top: number }>();
   const [deleting, setDeleting] = useState<SideChat>();
   const [rename, setRename] = useState<{ id: string; title: string; busy?: boolean; error?: string }>();
   const anchors = useRef(new Map<string, ComponentRef<typeof View>>());
   const { width, height } = useWindowDimensions();
-  const visible = sideChats;
   useDismissOnBack(
     !!menu,
     () => {
@@ -58,11 +56,10 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
   const openMenu = (chat: SideChat) => anchors.current.get(chat.id)?.measureInWindow((x, y, w, h) => {
     setMenu({ chat, left: Math.max(10, Math.min(width - 186, x + w - 176)), top: Math.max(10, Math.min(height - 132, y + h + 4)) });
   });
-  return <View style={styles.list}>
+  return <View style={{ gap: 2 }}>
     {sideChatError ? <ErrorNotice message={sideChatError} actionLabel={t("side.reload")} onAction={onRefreshSideChats}
       busy={sideChatBusy || sideChatLoading} testID="side-chat-load-error" /> : null}
-    {!visible.length && !sideChatError && !sideChatLoading && <Text style={[styles.muted, { padding: 12 }]}>{t("side.empty")}</Text>}
-    {visible.map(chat => {
+    {sideChats.map(chat => {
       const title = chat.title.trim() || DEFAULT_SIDE_CHAT_TITLE;
       const pending = deletingSideChatId === chat.id;
       const active = activeSideChatId === chat.id;
@@ -130,10 +127,4 @@ export function SideChatList({ sideChats = [], unreadSideChatIds, activeSideChat
       /> : null}
     </Modal>
   </View>;
-}
-function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
-  return StyleSheet.create({
-  list: { gap: 2 },
-  muted: { color: colors.muted, fontSize: 13 },
-  });
 }

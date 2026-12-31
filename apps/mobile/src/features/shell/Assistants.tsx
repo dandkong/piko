@@ -2,7 +2,7 @@ import { AssistantAvatar } from "./AssistantAvatar";
 import type { GestureResponderEvent } from "react-native";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle, useWindowDimensions } from "react-native";
-import { ChevronRight, Pencil, Plus } from "lucide-react-native";
+import { ChevronRight, Pencil } from "lucide-react-native";
 import {
   assistantKey,
   ASSISTANT_AVATARS,
@@ -28,7 +28,6 @@ import { SettingsRow, SettingsSection } from "../settings/SettingsSection";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppScrollView } from "../../components/AppScrollView";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { IconButton } from "../../components/IconButton";
 import { TactilePressable } from "../../components/TactilePressable";
 import { DangerTextButton, PrimaryTextButton, TextButton } from "../../components/TextButton";
 import { ConfirmationDialogContent } from "../../components/ConfirmationDialog";
@@ -134,19 +133,12 @@ export function AssistantList({
   assistantError,
   onRefreshAssistants,
   onSelectAssistant,
-  onCreateAssistant,
   onEditAssistant,
 }: AssistantActions) {
   const { colors } = useTheme();
   const { t } = useTranslation();
   return (
     <View style={{ gap: 2 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 10, paddingRight: 4 }}>
-        <Text style={{ color: colors.muted, fontSize: 14 }}>{t("assistant.title")}</Text>
-        <IconButton label={t("assistant.new")} onPress={onCreateAssistant} variant="plain" size="sm" testID="assistant-create-button">
-          <Plus size={19} strokeWidth={1.8} color={colors.text} />
-        </IconButton>
-      </View>
       {mainAssistant && assistantError ? (
         <Text onPress={onRefreshAssistants} style={{ color: colors.danger, padding: 12 }}>
           {assistantError} · {t("side.reload")}
