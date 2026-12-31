@@ -14,7 +14,7 @@ export const TELEGRAM_COMMANDS = [
   { command: "stop", description: "Stop the current reply" },
   { command: "exit", description: "Exit Piko process" },
   { command: "recent", description: "Show recent messages" },
-  { command: "skills", description: "Browse skills" },
+  { command: "settings", description: "Set workspace default and background models" },
   { command: "help", description: "Show available commands" },
   { command: "start", description: "Welcome and quick start" },
 ];
@@ -26,10 +26,11 @@ export function formatHelp(): string {
 export function sameModel(a?: ModelSelection, b?: ModelSelection): boolean {
   return !!a && !!b && a.provider === b.provider && a.model === b.model;
 }
-export function currentModel(description: RuntimeDescription): string {
+type ModelDescription = Pick<RuntimeDescription, "selection" | "models">;
+export function currentModel(description: ModelDescription): string {
   return modelText(description.selection, description.models);
 }
-function modelText(selected: ModelSelection | null | undefined, models: RuntimeDescription["models"]): string {
+export function modelText(selected: ModelSelection | null | undefined, models: RuntimeDescription["models"]): string {
   if (!selected) return "No model selected";
   const model = models.find(item => item.provider === selected.provider && item.id === selected.model);
   return singleLine(`${selected.provider}/${model?.name ?? selected.model} • ${selected.thinking ?? "off"}`, DETAIL_TEXT_LIMIT)
@@ -40,7 +41,7 @@ export function backgroundModel(settings: ModelSettingsSnapshot): string {
     ? modelText(settings.backgroundModel, settings.availableModels)
     : "Follows main";
 }
-export function selectionText(description: RuntimeDescription): string { return `Current: ${currentModel(description)}`; }
+export function selectionText(description: ModelDescription): string { return `Current: ${currentModel(description)}`; }
 export function busyMessage(action: "model" | "thinking" | "compact"): string {
   const operation = action === "compact" ? "compact context" : action === "model" ? "change model" : "change thinking level";
   return `Cannot ${operation} while a reply or maintenance is in progress. Use /stop or wait for completion.`;

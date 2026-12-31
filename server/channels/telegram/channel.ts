@@ -9,7 +9,6 @@ import { TelegramReply, TELEGRAM_STREAM_INTERVAL_MS } from "./output";
 import { TelegramConversationOutput } from "./conversation-output";
 import { TelegramMenus, TelegramMenuError, type TelegramCallback } from "./menus";
 import { TelegramSubagentMenus } from "./subagent-menu";
-import { TelegramSkillMenus } from "./skills-menu";
 import { TelegramTaskMenus } from "./task-menu";
 import { WELCOME, busyMessage, formatHelp, formatRecent, formatStatus } from "./command-format";
 import { logWarn } from "../../logging";
@@ -23,10 +22,10 @@ export type TelegramMessage = {
 };
 
 export type TelegramRuntime = Pick<AppRuntime,
-  "tasks" | "skill" | "settings" | "assistants">;
+  "tasks" | "settings" | "saveModelSettings" | "assistants">;
 
 type Menus = {
-  menus: TelegramMenus; subagentMenus: TelegramSubagentMenus; skillMenus: TelegramSkillMenus;
+  menus: TelegramMenus; subagentMenus: TelegramSubagentMenus;
   taskMenus: TelegramTaskMenus;
 };
 export class TelegramChannel {
@@ -57,13 +56,9 @@ export class TelegramChannel {
       }, api, {
         read: () => this.runtime.assistants.modelSettings(assistantId),
         save: patch => this.runtime.assistants.saveModelSettings(assistantId, patch),
-      }),
+      }, this.runtime),
       // Background work belongs to the conversation whose menu opened it.
       subagentMenus: new TelegramSubagentMenus({ subagents: () => this.runtime.assistants.subagents(assistantId) }, api),
-      skillMenus: new TelegramSkillMenus({
-        describe: () => this.runtime.assistants.describe(assistantId),
-        skill: name => this.runtime.skill(name),
-      }, api),
       taskMenus: new TelegramTaskMenus(this.runtime, api),
     };
   }
@@ -71,12 +66,10 @@ export class TelegramChannel {
   handleCallback(callback: TelegramCallback): void {
     if (!this.accepting || callback.actorId !== this.identity.userId || callback.chatType !== "private" ||
       callback.chatId !== this.identity.userId || callback.business) return;
-    const { menus, subagentMenus, skillMenus, taskMenus } = this.menus;
+    const { menus, subagentMenus, taskMenus } = this.menus;
     this.notificationChatId = callback.chatId;
     if (callback.data.startsWith("s:")) {
       this.track(subagentMenus.handle(callback));
-    } else if (callback.data.startsWith("k:")) {
-      this.track(skillMenus.handle(callback));
     } else if (callback.data.startsWith("t:")) {
       this.track(taskMenus.handle(callback));
     } else {
@@ -197,8 +190,8 @@ export class TelegramChannel {
       await menus.subagentMenus.open(message); return;
     } else if (command === "task") {
       await menus.taskMenus.open(message); return;
-    } else if (command === "skills") {
-      await menus.skillMenus.open(message); return;
+    } else if (command === "settings") {
+      await menus.menus.openSettings(message); return;
     } else if (command === "compact") {
       await this.outputReady;
       const snapshot = await store.snapshot();

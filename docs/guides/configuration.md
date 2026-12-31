@@ -24,7 +24,7 @@ For a built-in model, add its credential to `auth.json`, for example:
 }
 ```
 
-Replace `YOUR_API_KEY` with your provider key. After starting Piko, sign in with the access key and choose **Settings → Default model**. In Telegram, `/models` changes only the assistant linked to that bot. If the list is empty, check the provider ID and credential in `auth.json` and restart the backend after changes. Piko does not read model credentials from environment variables.
+Replace `YOUR_API_KEY` with your provider key. After starting Piko, sign in with the access key and choose **Settings → Default model**. In Telegram, use `/settings` in any linked bot to change workspace defaults. `/models` changes only the assistant linked to that bot. If the list is empty, check the provider ID and credential in `auth.json` and restart the backend after changes. Piko does not read model credentials from environment variables.
 
 ## Application behavior and model roles
 
