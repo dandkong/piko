@@ -13,18 +13,11 @@ Piko is a self-hosted personal assistant built on Pi Durable. Start a conversati
 - **Keep the result.** Ask Piko to save a report in `artifacts/`. Open **Artifacts** to preview or download it. In Telegram, ask the assistant to send the file as an attachment.
 - **Build on earlier work.** Piko can search conversation history and consult a shared wiki. Select an assistant’s avatar to edit its long-term memory or read its daily notes in reverse chronological order. Add skills and MCP tools or configure web search and extraction.
 
-> Try it: “Every Friday at 5 pm, review this week’s notes, summarize open questions and save the report in `artifacts/weekly/`.”
-
 ## Screenshots
 
 **Desktop web**
 
 ![Desktop web · Main chat and assistant sidebar](docs/screenshots/chat-web.png)
-
-<p align="center">
-  <img src="docs/screenshots/tasks-web.png" width="49%" alt="Desktop web · Tasks and their assistants" />
-  <img src="docs/screenshots/artifacts-web.png" width="49%" alt="Desktop web · Artifact folders and files" />
-</p>
 
 **Mobile web**
 

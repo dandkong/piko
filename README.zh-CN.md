@@ -13,18 +13,11 @@ Piko 是基于 Pi Durable 的自托管个人助理。你可以在网页上开始
 - **留下成果。** 让 Piko 把报告保存到 `artifacts/`，在「产物」里预览或下载。用 Telegram 时，可以让助手直接把文件作为附件发来。
 - **复用之前的工作。** Piko 可以搜索聊天历史和查阅共享 Wiki。点助手头像即可修正长期记忆，或按时间回看每日记录。还可以添加技能、接入 MCP 工具，或配置网页搜索与提取。
 
-> 试试这样说：「每周五下午五点，回顾这周的笔记，整理还没解决的问题，把周报放到 `artifacts/weekly/`。」
-
 ## 界面截图
 
 **桌面 Web**
 
 ![桌面 Web · 主会话和助手侧栏](docs/screenshots/chat-web.png)
-
-<p align="center">
-  <img src="docs/screenshots/tasks-web.png" width="49%" alt="桌面 Web · 任务及所属助手" />
-  <img src="docs/screenshots/artifacts-web.png" width="49%" alt="桌面 Web · 产物目录" />
-</p>
 
 **手机 Web**
 
