@@ -21,9 +21,9 @@ import type { BackgroundSelection } from "./background";
 
 export type WorkspaceModelConfig = {
   models: Models;
-  /** Global front-chat model, synchronized into main and side-chat AgentDocs. */
-  main?: ModelProfile;
-  /** Effective model for background work; follows main when no explicit override is configured. */
+  /** Workspace default, independent of the assistant attached to the root conversation. */
+  defaultModel?: ModelProfile;
+  /** Effective background model; follows the workspace default unless overridden. */
   background?: ModelProfile;
   harnessSettings: Pick<HarnessSettings, "stream">;
 };
@@ -76,14 +76,14 @@ export async function loadWorkspaceModels({
         ),
       );
   }
-  const main = agent.profiles.main;
+  const defaultModel = agent.profiles.default;
   const backgroundOverride = agent.profiles.background;
-  const background = backgroundOverride ?? (main ? {
-    ...main,
-    thinking: agent.profiles.backgroundThinking ?? main.thinking,
+  const background = backgroundOverride ?? (defaultModel ? {
+    ...defaultModel,
+    thinking: agent.profiles.backgroundThinking ?? defaultModel.thinking,
   } : undefined);
   for (const [role, profile] of [
-    ["main", main],
+    ["default", defaultModel],
     ["background", background],
   ] as const) {
     if (!profile) continue;
@@ -97,10 +97,10 @@ export async function loadWorkspaceModels({
         `Profile ${role}: unsupported thinking level ${profile.thinking}`,
       );
   }
-  if (main) await requireAvailableModel(models, main);
+  if (defaultModel) await requireAvailableModel(models, defaultModel);
   return {
     models,
-    main,
+    defaultModel,
     background,
     harnessSettings: {
       stream: agent.stream as HarnessSettings["stream"],

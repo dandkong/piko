@@ -1,8 +1,8 @@
 import { ASSISTANT_MESSAGE_LIMIT, type createPeerClient } from "../channels/peers/channel";
 import { createHash } from "node:crypto";
-import { AgentDoc, defineExtension, defineTool, ROOT_CONVERSATION_ID, section, type ConversationId, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import { AgentDoc, defineExtension, defineTool, section, type ConversationId, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
-import type { AssistantDetail } from "../../shared/assistants";
+import { MAIN_ASSISTANT, type AssistantDetail } from "../../shared/assistants";
 import { ASSISTANT_DESCRIPTION_LIMIT, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT } from "../../shared/assistants";
 import { AssistantDefinitions, type Assistants } from "./assistants";
 import { assistantContacts, contactProfile } from "./assistant-contacts";
@@ -72,7 +72,6 @@ export function createAssistantTools(service: () => Assistants, session: (id: Co
           const contact = contacts.find(item => item.id === args.assistantId);
           if (!contact) throw new Error("Assistant not found.");
           const profile = contactProfile(contact);
-          if (contact.conversationId === ROOT_CONVERSATION_ID) return profile;
           return { ...profile, instructions: (await tx.doc(AgentDoc, contact.conversationId)).instructions ?? "" };
         }, context)),
       }),
@@ -92,6 +91,7 @@ export function createAssistantTools(service: () => Assistants, session: (id: Co
           instructions: Type.Optional(instructions) }, object),
         execute: ({ assistantId, name, description, instructions }, _api, context) => respond(async () => {
           context.abortSignal?.throwIfAborted();
+          if (assistantId === MAIN_ASSISTANT.id) throw new Error("Edit the main assistant in its profile in the app.");
           const patch = { ...name === undefined ? {} : { name },
             ...description === undefined ? {} : { description }, ...instructions === undefined ? {} : { instructions } };
           return toolProfile(await service().patch(assistantId, patch));

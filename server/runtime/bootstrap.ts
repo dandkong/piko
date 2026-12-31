@@ -1,5 +1,8 @@
 import { resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { MAIN_ASSISTANT } from "../../shared/assistants";
+import { compatibleThinking } from "../../shared/thinking";
 import {
   configure,
   Harness,
@@ -17,7 +20,7 @@ import { Recovery } from "./conversation-docs";
 import { prepareRestart } from "./subagents/recovery";
 import { subagentIds } from "./subagents/queries";
 import { assistantScope, sideChatScope } from "./background";
-import { AssistantDefinitions } from "./assistants";
+import { AssistantDefinitions, createMainAssistantRecord, type AssistantRecord } from "./assistants";
 import { initializeTaskAgent, markTaskInterrupted } from "./tasks/agent";
 import { initializeDelegation } from "./subagents/delegations";
 import { setAgentResources, workspaceAgentResources } from "./agents/resources";
@@ -68,7 +71,7 @@ export async function openRuntime(
     const existing = await harness.conversation(ROOT_CONVERSATION_ID, ctx);
     if (persisted && !existing)
       throw new Error("Durable root conversation is missing.");
-    const preferred = config.main;
+    const preferred = config.defaultModel;
     const selected = preferred ? await requireAvailableModel(config.models, preferred) : undefined;
     const root =
       existing ??
@@ -81,6 +84,12 @@ export async function openRuntime(
           thinkingLevel: preferred?.thinking ?? "off",
         },
       }));
+    if (!existing) {
+      await harness.commit(async tx => {
+        const directory = await tx.doc(AssistantDefinitions);
+        if (!directory.items.length) directory.items.push(createMainAssistantRecord());
+      }, ctx);
+    }
     if (
       existing &&
       resolve((await root.agent(ctx)).cwd ?? paths.workspace) !==
@@ -89,32 +98,42 @@ export async function openRuntime(
       throw new Error(
         "The configured workspace differs from the saved conversation.",
       );
-    if (selected) {
-      const agent = await root.agent(ctx);
-      if (agent.model?.provider !== selected.provider || agent.model.modelId !== selected.id || agent.thinkingLevel !== (preferred?.thinking ?? "off"))
-        await root.configure(
-          {
-            model: { provider: selected.provider, modelId: selected.id },
-            thinkingLevel: preferred?.thinking ?? "off",
-          },
-          ctx,
-        );
-    }
     const chats = await harness.commit((tx) => sideChats(tx), ctx);
     const assistants = await harness.commit(async tx => {
       const directory = await tx.doc(AssistantDefinitions);
-      const present = [];
+      const primary = directory.items.find(item => item.id === MAIN_ASSISTANT.id);
+      if (!primary || primary.conversationId !== ROOT_CONVERSATION_ID || primary.deleting ||
+          new Set(directory.items.map(item => item.id)).size !== directory.items.length ||
+          new Set(directory.items.map(item => item.conversationId)).size !== directory.items.length) {
+        throw new Error(
+          "Assistant directory requires migration or repair (missing, duplicate, or misbound 'piko' assistant). Run `bun run migrate:assistants` before starting Piko.",
+        );
+      }
+      const present: AssistantRecord[] = [];
       for (const item of directory.items) {
-        if (await tx.conversation(item.conversationId as ConversationId)) present.push({ ...item });
+        if (await tx.conversation(item.conversationId as ConversationId))
+          present.push(JSON.parse(JSON.stringify(item)) as AssistantRecord);
         else if (!item.deleting) throw new Error("Assistant conversation is missing.");
       }
-      directory.items = present;
-      return present.map(item => ({ ...item }));
+      if (present.length !== directory.items.length) directory.items = present;
+      return present;
     }, ctx);
+    // Only the root tool scope differs; all assistants resolve their own model preferences.
+    const startupModels = new Map<number, { model: { provider: string; modelId: string }; thinkingLevel: ReturnType<typeof compatibleThinking> }>();
+    for (const item of assistants) {
+      if (item.deleting) continue;
+      const override = item.model;
+      const model = override
+        ? (await config.models.getAvailable(override.provider)).find(candidate => candidate.id === override.model)
+        : selected;
+      if (model) startupModels.set(item.conversationId, {
+        model: { provider: model.provider, modelId: model.id },
+        thinkingLevel: compatibleThinking(getSupportedThinkingLevels(model), item.thinking ?? preferred?.thinking ?? "off"),
+      });
+    }
     const chatIds = [
-      ROOT_CONVERSATION_ID,
-      ...chats.map((chat) => Number(chat.id) as ConversationId),
-      ...assistants.map((item) => item.conversationId as ConversationId),
+      ...assistants.map(item => item.conversationId as ConversationId),
+      ...chats.map(chat => Number(chat.id) as ConversationId),
     ];
     const interrupted: ConversationId[] = [];
     for (const id of chatIds) {
@@ -141,23 +160,24 @@ export async function openRuntime(
         }
       }
       for (const id of recovery.interruptedChildren) await markTaskInterrupted(tx, id);
-      // Backend AgentDocs remain worker-owned. Main/side chat models above are global-policy projections.
       // Refresh side tools and metadata without changing chat history.
       for (const chat of chats)
         await configure(tx, Number(chat.id) as ConversationId, {
           cwd: paths.workspace,
-          ...(preferred && selected && {
+          ...(preferred && selected ? {
             model: { provider: selected.provider, modelId: selected.id },
             thinkingLevel: preferred.thinking ?? "off",
-          }),
+          } : { model: null, thinkingLevel: "off" }),
           ...sideChatScope(rootAgent),
           instructions: null,
         });
       for (const item of assistants) {
+        if (item.deleting) continue;
         const id = item.conversationId as ConversationId;
         await configure(tx, id, {
           cwd: paths.workspace,
-          ...assistantScope(rootAgent),
+          ...(startupModels.get(id) ?? { model: null, thinkingLevel: "off" as const }),
+          ...(id === ROOT_CONVERSATION_ID ? {} : assistantScope(rootAgent)),
         });
       }
       for (const id of interrupted) {

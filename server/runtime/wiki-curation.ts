@@ -33,8 +33,13 @@ const POLL_MS = 15_000;
 
 async function sources(tx: Tx) {
   const directory = await tx.doc(AssistantDefinitions);
-  return [{ id: ROOT_CONVERSATION_ID, name: "Piko (main chat)", assistantId: undefined },
-    ...directory.items.filter(item => !item.deleting).map(item => ({ id: item.conversationId as ConversationId, name: item.name, assistantId: item.id }))];
+  return directory.items
+    .filter(item => !item.deleting)
+    .map(item => ({
+      id: item.conversationId as ConversationId,
+      name: item.conversationId === ROOT_CONVERSATION_ID ? `${item.name} (main chat)` : item.name,
+      assistantId: item.id,
+    }));
 }
 
 /** Approximate per-conversation policy; Durable triggers relative to the model window. */

@@ -7,7 +7,9 @@ import { observeConversation, submitMessage } from "./transport";
 async function chatJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   return readJson<T>(await apiFetch(path, { ...init, timeoutMs: 10_000 }));
 }
-export function checkHealth(): Promise<HealthResponse> { return chatJson("/api/health"); }
+export function checkHealth(id?: string): Promise<HealthResponse> {
+  return chatJson(id && !assistantId(id) ? "/api/health?scope=default" : "/api/health");
+}
 export function loadConversation(signal?: AbortSignal, id?: string): Promise<ConversationResponse> { return chatJson(chatPath(id), { signal }); }
 export function loadHistory(before: string, signal?: AbortSignal, id?: string): Promise<HistoryPage> { return chatJson(`${chatPath(id)}/history?before=${encodeURIComponent(before)}`, { signal }); }
 export function observe(options: Parameters<typeof observeConversation>[0], id?: string) { return observeConversation(options, { fetch: (path, init) => apiFetch(path, { ...init, timeoutMs: 0 }) }, chatPath(id)); }

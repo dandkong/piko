@@ -1,7 +1,8 @@
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
 import type { SettingsRuntime } from "../runtime/types";
-import { HttpError, json, readBody } from "../http";
+import type { AssistantTelegramBots } from "../channels/telegram/assistant-bots";
+import { HttpError, json, readBody, readObjectBody } from "../http";
 import { SettingsRevisionConflictError, SettingsValidationError } from "./configuration";
 
 const thinking = Type.Union([
@@ -32,12 +33,25 @@ function errorResponse(error: unknown) {
   return json({ error: "无法读取或保存模型设置，请重试。" }, 503);
 }
 
-/** Only model role selections are user-editable; provider/tool configuration remains deployment-managed. */
+/** Only the allowed user ID is global. Bot bindings belong to the individual assistants. */
 export async function settingsRequest(
   request: Request,
   runtime: SettingsRuntime,
+  telegram?: Pick<AssistantTelegramBots, "settings" | "setUserId">,
 ): Promise<Response | undefined> {
-  if (new URL(request.url).pathname !== "/api/settings") return undefined;
+  const path = new URL(request.url).pathname;
+  if (path === "/api/settings/telegram") {
+    if (!telegram) throw new HttpError("Telegram is unavailable.", 503);
+    if (request.method === "GET") return json(telegram.settings());
+    if (request.method !== "PUT") return json({ error: "Method not allowed." }, 405);
+    const input = await readObjectBody(request, 1024);
+    if (typeof input.userId !== "string" || typeof input.previousUserId !== "string" ||
+        Object.keys(input).some(k => k !== "userId" && k !== "previousUserId"))
+      throw new HttpError("Invalid Telegram settings.", 422);
+    await telegram.setUserId(input.userId.trim(), input.previousUserId);
+    return json(telegram.settings());
+  }
+  if (path !== "/api/settings") return undefined;
   if (request.method === "GET") {
     try { return json(await runtime.settings()); }
     catch (error) { return errorResponse(error); }

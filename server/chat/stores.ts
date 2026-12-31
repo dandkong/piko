@@ -1,3 +1,4 @@
+import { MAIN_ASSISTANT } from "../../shared/assistants";
 import type { ChatSession, ConversationRuntime } from "../runtime/types";
 import { ConversationStore } from "./conversations";
 
@@ -15,6 +16,10 @@ export class ConversationStores {
     return store;
   }
   async assistant(id: string) {
+    if (id === MAIN_ASSISTANT.id) {
+      await this.main.get();
+      return this.main;
+    }
     const access = this.runtime.assistants;
     if (!access) throw new Error("Assistant runtime unavailable.");
     // Check the public ID on every request, including when observation is cached.
@@ -27,6 +32,7 @@ export class ConversationStores {
     return store;
   }
   async forgetAssistant(id: string) {
+    if (id === MAIN_ASSISTANT.id) return;
     const store = this.assistants.get(id);
     this.assistants.delete(id);
     await store?.close();

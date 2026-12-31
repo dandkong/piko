@@ -1,27 +1,37 @@
 import type { Bot } from "grammy";
 import type { AttachmentStore } from "../../attachments/store";
 import type { ConversationStores } from "../../chat/stores";
-import type { PikoConfig } from "../../config";
+import { isValidTelegramUserId, type TelegramChannelConfig } from "../../config";
 import { HttpError } from "../../http";
 import { logWarn } from "../../logging";
-import type { AppRuntime } from "../../runtime/types";
+import { SettingsValidationError, updateTelegramSettings } from "../../settings/configuration";
 import { createTelegramBotClient, TelegramBot } from "./bot";
 import { telegramErrorCode } from "./api";
+import type { TelegramRuntime } from "./channel";
 
 const tokenPattern = /^([1-9]\d*):[A-Za-z0-9_-]{20,}$/;
 const botId = (token: string) => token.split(":", 1)[0];
 
-/** The main Bot is configured separately; assistant Bot polling failures never stop the backend. */
+/** Unified lifecycle manager for all assistant Bots (including main `id = 'piko'`). */
 export class AssistantTelegramBots {
   private readonly usernames = new Map<string, string>();
   private readonly running = new Map<string, TelegramBot>();
   private readonly shutdown = new AbortController();
   private line: Promise<unknown> = Promise.resolve();
+  private currentUserId: string;
+  private started = false;
 
-  constructor(private readonly config: PikoConfig["channels"]["telegram"],
-    private readonly chats: ConversationStores, private readonly runtime: AppRuntime, private readonly attachments: AttachmentStore,
+  constructor(
+    config: TelegramChannelConfig,
+    private readonly chats: ConversationStores,
+    private readonly runtime: TelegramRuntime,
+    private readonly attachments: AttachmentStore,
     private readonly onExitRequest: () => void,
-    private readonly createBot = createTelegramBotClient) {}
+    private readonly home: string,
+    private readonly createBot = createTelegramBotClient,
+  ) {
+    this.currentUserId = config.userId;
+  }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const next = this.line.then(work);
@@ -29,23 +39,61 @@ export class AssistantTelegramBots {
     return next;
   }
 
+  settings(): { userId: string } {
+    return { userId: this.currentUserId };
+  }
+
   username(id: string): string | undefined { return this.usernames.get(id); }
+
+  setUserId(userId: string, previousUserId?: string): Promise<void> {
+    return this.serialize(async () => {
+      this.ensureRunning();
+      if (previousUserId !== undefined && previousUserId !== this.currentUserId) {
+        throw new HttpError("Telegram settings changed. Reload before saving.", 409);
+      }
+      if (typeof userId !== "string") throw new HttpError("Telegram 用户 ID 必须是文本。", 422);
+      const nextUserId = userId.trim();
+      if (nextUserId && !isValidTelegramUserId(nextUserId)) {
+        throw new HttpError("Telegram 用户 ID 必须是正整数。", 422);
+      }
+      try {
+        await updateTelegramSettings(this.home, nextUserId);
+      } catch (error) {
+        if (error instanceof SettingsValidationError) throw new HttpError(error.message, error.status);
+        throw error;
+      }
+      if (nextUserId === this.currentUserId) {
+        if (nextUserId && this.started) await this.launchAll(false);
+        return;
+      }
+      await this.stopAll();
+      this.currentUserId = nextUserId;
+      if (this.currentUserId && !this.shutdown.signal.aborted) {
+        await this.launchAll(true);
+      }
+    });
+  }
 
   start(): Promise<void> {
     return this.serialize(async () => {
-      if (!this.config.enabled || this.shutdown.signal.aborted) return;
-      const used = new Set([botId(this.config.token)]);
-      for (const { id, token } of await this.runtime.assistants.telegramBindings()) {
-        const identity = botId(token);
-        if (this.shutdown.signal.aborted) return;
-        if (used.has(identity)) {
-          logWarn("telegram.assistant.duplicate_binding", { assistantId: id });
-          continue;
-        }
-        used.add(identity);
-        this.launch(id, token);
-      }
+      this.started = true;
+      await this.launchAll(false);
     });
+  }
+
+  private async launchAll(discardQueued: boolean): Promise<void> {
+    if (!this.currentUserId || this.shutdown.signal.aborted) return;
+    const used = new Set<string>();
+    for (const { id, token } of await this.runtime.assistants.telegramBindings()) {
+      const identity = botId(token);
+      if (this.shutdown.signal.aborted) return;
+      if (used.has(identity)) {
+        logWarn("telegram.assistant.duplicate_binding", { assistantId: id });
+        continue;
+      }
+      used.add(identity);
+      this.launch(id, token, undefined, discardQueued);
+    }
   }
 
   update<T>(id: string, value: unknown, save: (token?: string) => Promise<T>): Promise<T> {
@@ -56,13 +104,14 @@ export class AssistantTelegramBots {
       const token = value.trim();
       const bindings = await this.runtime.assistants.telegramBindings();
       const previous = bindings.find(binding => binding.id === id)?.token;
-      if ((!token && !previous) || (token && previous === token && this.running.has(id))) return save();
+      if ((!token && !previous) || (token && previous === token && (!this.currentUserId || this.running.has(id)))) {
+        return save();
+      }
       let bot: Bot | undefined;
       if (token) {
-        if (!this.config.enabled) throw new HttpError("请先在后端启用 Telegram 私聊并配置允许的用户。", 409);
         const candidate = tokenPattern.exec(token)?.[1];
         if (!candidate || token.length > 256) throw new HttpError("Telegram Bot Token 格式不正确。", 422);
-        if (botId(this.config.token) === candidate || bindings.some(binding => binding.id !== id && botId(binding.token) === candidate))
+        if (bindings.some(binding => binding.id !== id && botId(binding.token) === candidate))
           throw new HttpError("这个 Telegram Bot 已绑定到其他会话。", 409);
         bot = this.createBot(token);
         try {
@@ -80,7 +129,9 @@ export class AssistantTelegramBots {
       this.usernames.delete(id);
       if (bot?.botInfo.username) this.usernames.set(id, bot.botInfo.username);
       await this.stop(id);
-      if (token && !this.shutdown.signal.aborted) this.launch(id, token, bot, botId(previous ?? "") !== botId(token));
+      if (token && this.currentUserId && !this.shutdown.signal.aborted) {
+        this.launch(id, token, bot, botId(previous ?? "") !== botId(token));
+      }
       return result;
     });
   }
@@ -98,14 +149,26 @@ export class AssistantTelegramBots {
   }
 
   private launch(id: string, token: string, bot?: Bot, discardQueued = false) {
-    if (!this.config.enabled || this.running.has(id)) return;
-    const worker = new TelegramBot({ token, userId: this.config.userId }, this.chats, this.runtime,
-      this.attachments, this.onExitRequest, bot ?? this.createBot(token), () => {
+    if (!this.currentUserId || this.running.has(id) || this.shutdown.signal.aborted) return;
+    const worker = new TelegramBot(
+      { token, userId: this.currentUserId },
+      this.chats,
+      this.runtime,
+      this.attachments,
+      this.onExitRequest,
+      {
+        id,
+        discardQueued,
+        onReady: username => {
+          if (this.running.get(id) === worker) this.usernames.set(id, username);
+        },
+      },
+      bot ?? this.createBot(token),
+      () => {
         void this.serialize(async () => { if (this.running.get(id) === worker) await this.stop(id); })
           .catch(() => logWarn("telegram.assistant.cleanup_failed", { assistantId: id }));
-      }, { id, discardQueued, onReady: username => {
-        if (this.running.get(id) === worker) this.usernames.set(id, username);
-      } });
+      },
+    );
     this.running.set(id, worker);
     void worker.start();
   }
@@ -120,9 +183,13 @@ export class AssistantTelegramBots {
     finally { await worker.close(); }
   }
 
+  private async stopAll() {
+    await Promise.allSettled([...this.running.keys()].map(id => this.stop(id)));
+  }
+
   async close() {
     this.shutdown.abort();
     await this.line;
-    await Promise.all([...this.running.keys()].map(id => this.stop(id)));
+    await this.stopAll();
   }
 }

@@ -1,3 +1,4 @@
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { compatibleThinking } from "../../shared/thinking";
 import type { ModelSelection, ThinkingLevel } from "../../shared/runtime";
 import type { AssistantModelPreferences, AssistantModelSettings } from "../../shared/settings";
@@ -26,9 +27,35 @@ export function readAssistantModelPatch(input: unknown): Partial<AssistantModelP
   return patch;
 }
 
+export async function validateAssistantModelPatch(patch: Partial<AssistantModelPreferences>, config: WorkspaceModelConfig) {
+  if (!patch.model) return;
+  const { provider, model } = patch.model;
+  const available = await config.models.getAvailable(provider);
+  if (!available.some(item => item.id === model)) throw new AssistantError("The selected model is unavailable.", 422);
+}
+
+export function applyAssistantModelPatch(
+  record: Pick<AssistantRecord, "model" | "thinking">,
+  patch: Partial<AssistantModelPreferences>,
+  config: WorkspaceModelConfig,
+): boolean {
+  const before = JSON.stringify({ model: record.model ?? null, thinking: record.thinking ?? null });
+  if (patch.model === null) delete record.model;
+  else if (patch.model) record.model = patch.model;
+  if (patch.thinking === null) delete record.thinking;
+  else if (patch.thinking !== undefined) record.thinking = patch.thinking;
+  if (record.thinking !== undefined && (patch.model !== undefined || patch.thinking !== undefined)) {
+    const identity = record.model ?? config.defaultModel;
+    const model = identity && config.models.getModel(identity.provider, identity.model);
+    if (model) record.thinking = compatibleThinking(getSupportedThinkingLevels(model), record.thinking);
+  }
+  const after = JSON.stringify({ model: record.model ?? null, thinking: record.thinking ?? null });
+  return before !== after;
+}
+
 export async function assistantModelSettings(config: WorkspaceModelConfig, record: Pick<AssistantRecord, "model" | "thinking">): Promise<AssistantModelSettings> {
   const preferences = { model: record.model ?? null, thinking: record.thinking ?? null };
-  const mainModel: ModelSelection | null = config.main ?? null;
+  const mainModel: ModelSelection | null = config.defaultModel ?? null;
   const identity = preferences.model ?? mainModel;
   const availableModels = await availableModelChoices(config);
   const model = identity && availableModels.find(model => model.provider === identity.provider && model.id === identity.model);

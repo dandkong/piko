@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
 import { ChevronLeft } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IconButton } from "../../components/IconButton";
@@ -31,9 +31,7 @@ export function SettingsDetailPage({ title, onBack, children, footer, contentKey
         </View>
         <View style={styles.trailingSpace} />
       </View>
-      <ScrollView key={contentKey} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
+      <View key={contentKey} style={styles.scroll}>{children}</View>
       {footer ? <View style={styles.footer}>{footer}</View> : null}
     </View>
   </KeyboardAvoidingView>;
@@ -54,8 +52,7 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   titlePosition: { position: "absolute", left: 72, right: 72, top: 18, bottom: 12, alignItems: "center", justifyContent: "center" },
   title: { color: colors.text, fontSize: 22, lineHeight: 28, fontWeight: "600", textAlign: "center" },
   trailingSpace: { width: 44, height: 44 },
-  scroll: { flex: 1 },
-  content: { flexGrow: 1, paddingBottom: 24 },
+  scroll: { flex: 1, minHeight: 0 },
   footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.canvas },
   });
 }

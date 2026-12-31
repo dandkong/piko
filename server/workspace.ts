@@ -37,9 +37,12 @@ export function isWithin(root: string, target: string): boolean {
   );
 }
 
+export function isValidAssistantMemoryId(id: string) {
+  return id === "piko" || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+}
+
 export function agentMemoryPaths(workspace: string, assistantId = "piko") {
-  if (assistantId !== "piko" && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(assistantId))
-    throw new Error("Invalid assistant memory directory ID.");
+  if (!isValidAssistantMemoryId(assistantId)) throw new Error("Invalid assistant memory directory ID.");
   const directory = join(workspace, "agents", assistantId);
   return { directory, user: join(workspace, "USER.md"), memory: join(directory, "MEMORY.md"), events: join(directory, "events") };
 }

@@ -22,6 +22,8 @@ import { sentAttachmentRequest } from "./attachments/sent-http";
 import type { AttachmentStore } from "./attachments/store";
 import { artifactRequest } from "./artifacts/http";
 import { settingsRequest } from "./settings/http";
+import { memoryRequest } from "./memory/http";
+import { MemoryError } from "./memory/store";
 import type { ArtifactStore } from "./artifacts/store";
 import type { WebHandler } from "./web";
 import { logError, logInfo, logWarn } from "./logging";
@@ -90,7 +92,8 @@ export function createApp({
       if (request.method === "GET" && url.pathname === APP_EVENTS_PATH)
         return finish(appEventsStream(request, await runtime.appEvents()));
       const response =
-        (await settingsRequest(request, runtime)) ??
+        (await settingsRequest(request, runtime, assistantBots)) ??
+        (await memoryRequest(request, runtime)) ??
         (await sideChatRequest(request, runtime, id => chats.forget(id))) ??
         (await assistantRequest(request, runtime, config.maxRequestBytes, id => chats.forgetAssistant(id), assistantBots)) ??
         (await attachmentRequest(request, attachments)) ??
@@ -106,16 +109,21 @@ export function createApp({
           config.maxRequestBytes,
         ));
       if (response) return finish(response);
-      if (request.method === "GET" && url.pathname === "/api/health")
+      if (request.method === "GET" && url.pathname === "/api/health") {
+        // Side chats always follow the workspace default, even when Piko has an override.
+        const defaults = url.searchParams.get("scope") === "default" ? await runtime.settings() : undefined;
+        const modelReady = defaults ? defaults.availableModels.some(m =>
+          m.provider === defaults.mainModel?.provider && m.id === defaults.mainModel?.model) : await runtime.isModelReady();
         return finish(
           json({
             ok: true,
             app: "Piko",
             runtime: "Pi",
-            modelReady: await runtime.isModelReady(),
+            modelReady,
             activeSessions: conversations.size,
           } satisfies HealthResponse),
         );
+      }
       if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
         return finish(json({ error: "Not found." }, 404));
       return finish(
@@ -124,6 +132,7 @@ export function createApp({
     } catch (error) {
       const status =
         error instanceof HttpError ||
+        error instanceof MemoryError ||
         error instanceof AssistantTaskError ||
         error instanceof SideChatError || error instanceof AssistantError || error instanceof ModelConfigurationError || error instanceof StorageDeletionBlocked
           ? error.status

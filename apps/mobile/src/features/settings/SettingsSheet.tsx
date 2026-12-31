@@ -13,12 +13,14 @@ import type { FeedbackTone } from "../../components/FeedbackToast";
 import type { ModelSelection, ThinkingLevel } from "../../../../../shared/runtime";
 import type { ModelSettingsSnapshot, SaveModelSettings } from "../../../../../shared/settings";
 import { saveModelSettings } from "./api";
+import { TelegramSection } from "./TelegramSection";
 import { SettingsModelsEditor } from "./SettingsModelsEditor";
 import { useSettings } from "./useSettings";
+import { usePersonalization } from "./usePersonalization";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { errorMessage } from "../../api/errors";
 
-/** The app edits only model role choices; all provider, tool and environment settings are deployment-managed. */
+/** Global defaults and Telegram user; individual bot bindings live on assistant profiles. */
 export function SettingsSheet({ open, onClose, onToast }: {
   open: boolean;
   onClose: () => void;
@@ -28,6 +30,7 @@ export function SettingsSheet({ open, onClose, onToast }: {
   const { t } = useTranslation();
   const { language } = useLanguage();
   const logout = useLogout();
+  const personal = usePersonalization(open, onClose, () => onToast(t("assistant.saved"), "info"));
   const [saveError, setSaveError] = useState("");
   const openRef = useRef(open);
   openRef.current = open;
@@ -119,9 +122,12 @@ export function SettingsSheet({ open, onClose, onToast }: {
     void flush();
   }, [data, flush, setData, setError]);
 
-  return <FloatingPanel
+  return <>
+  <FloatingPanel
     closeLabel={t("settings.close")}
-    onClose={onClose}
+    onClose={personal.dismiss}
+    overlay={personal.overlay}
+    footer={personal.footer}
     open={open}
     testID="settings-sheet"
     title={t("settings.title")}
@@ -132,6 +138,7 @@ export function SettingsSheet({ open, onClose, onToast }: {
       <AppearanceSection />
       <ReplySoundSection />
     </SettingsSection>
+    {personal.section}
     {loading && !data ? (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 12 }}>
         <ActivityIndicator accessibilityLabel={t("settings.loadingModels")} color={colors.muted} size="small" />
@@ -146,7 +153,10 @@ export function SettingsSheet({ open, onClose, onToast }: {
       snapshot={data}
       onChange={(main, background, backgroundThinking) => void update(main, background, backgroundThinking)}
     /> : null}
+    <TelegramSection onChanged={() => void refresh()} />
     <View style={{ marginHorizontal: 20 }}><DangerTextButton label={language === "zh-CN" ? "退出登录" : "Sign out"} onPress={logout} /></View>
     </View> : null}
-  </FloatingPanel>;
+  </FloatingPanel>
+  {personal.confirmation}
+  </>;
 }

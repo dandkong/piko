@@ -8,6 +8,12 @@ import type {
 } from "../../../../../shared/chat";
 import { checkHealth, observe } from "./api";
 
+// Invalidate readiness without tearing down the conversation stream or resubmitting input.
+const readinessListeners = new Set<() => void>();
+export function refreshModelReadiness() {
+  for (const refresh of readinessListeners) refresh();
+}
+
 type MessageEvent = Extract<StreamEvent, { type: "message" }>;
 
 /** Observe the selected conversation in all app states; reconnecting never resubmits input. */
@@ -53,11 +59,20 @@ export function useConversationObservation(
         if (active) onError("Could not refresh the conversation connection.");
       }, 8000);
     };
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      void checkHealth(conversationId).then(value => {
+        if (active && current === revision) setModelReady(value.modelReady);
+      }).catch(() => { /* Keep the last snapshot on a failed refresh. */ });
+    };
+    readinessListeners.add(refresh);
     const health = async () => {
+      const current = ++revision;
       try {
-        const value = await checkHealth();
+        const value = await checkHealth(conversationId);
         if (!active) return;
-        setModelReady(value.modelReady);
+        if (current === revision) setModelReady(value.modelReady);
         setConnected(true);
         checkedHealth = true;
       } catch {
@@ -113,6 +128,7 @@ export function useConversationObservation(
     })();
     return () => {
       active = false;
+      readinessListeners.delete(refresh);
       clearDeadline();
       controller.abort();
       onActivity({ kind: "idle" });

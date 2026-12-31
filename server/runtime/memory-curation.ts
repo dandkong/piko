@@ -13,6 +13,12 @@ import { logWarn } from "../logging";
 import { codePointLength } from "../text";
 import { agentMemoryPaths } from "../workspace";
 import { AssistantDefinitions } from "./assistants";
+import {
+  MISSING_MEMORY_REVISION,
+  MemoryReviewGuard,
+  readMemoryRevision,
+  withMemoryFileLock,
+} from "../memory/store";
 
 export const MEMORY_CURATION_KIND = "piko.memory-curation";
 export const MEMORY_CURATION_IDLE_MS = 30 * 60_000;
@@ -49,7 +55,7 @@ type Runtime = TaskRuntime<CurationInput, CurationCheckpoint, CurationResult, ob
 function safeError(): string { return "Memory review failed; it can be retried."; }
 
 function createCurationTask(workspace: string, bindings: (owner: ConversationId) => ReadonlyMap<number, string>,
-  background: () => Promise<BackgroundSelection | undefined>, coding: CodingExtension, guard: Extension, tools: ReturnType<typeof curatorTools>) {
+  background: () => Promise<BackgroundSelection | undefined>, coding: CodingExtension, guard: Extension, tools: ReturnType<typeof curatorTools>, memoryReviewGuard: MemoryReviewGuard) {
   // Curators share USER.md. Start the next review only after the previous one stops writing.
   let reviewing: Promise<void> = Promise.resolve();
   const fail = async (owner: ConversationId, taskId: TaskId<CurationResult>, runtime: Runtime, ctx: typeof context) => {
@@ -75,15 +81,14 @@ function createCurationTask(workspace: string, bindings: (owner: ConversationId)
       curation: (taskRecord, runtime, ctx) => {
         const review = reviewing.then(async () => {
           const owner = taskRecord.conversationId;
+          let childId = taskRecord.state.checkpoint.childId as ConversationId | undefined;
           try {
             runtime.signal.throwIfAborted();
             let collected: Awaited<ReturnType<typeof collectChatBatch>> | undefined;
             let assistantId: string | undefined;
             await runtime.commit(async tx => {
-              if (owner !== ROOT_CONVERSATION_ID) {
-                assistantId = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === owner && !item.deleting)?.id;
-                if (!assistantId) return;
-              }
+              assistantId = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === owner && !item.deleting)?.id;
+              if (!assistantId) return;
               collected = await collectChatBatch(tx, { owner, from: taskRecord.input.fromEntryId,
                 through: taskRecord.input.throughEntryId, timezone: taskRecord.input.timezone, bindings: bindings(owner), now: taskRecord.input.requestedAt });
             }, ctx);
@@ -94,7 +99,6 @@ function createCurationTask(workspace: string, bindings: (owner: ConversationId)
 
             const paths = agentMemoryPaths(workspace, assistantId);
             const datedFiles = [...new Set(collected.messages.map(item => join(paths.events, `${item.date}.md`)))];
-            let childId = taskRecord.state.checkpoint.childId as ConversationId | undefined;
             if (childId === undefined) {
               await runtime.commit(async tx => {
                 const model = backgroundAgent(selection, agent);
@@ -111,7 +115,8 @@ function createCurationTask(workspace: string, bindings: (owner: ConversationId)
             }
             const child = await runtime.conversation(childId!, ctx);
             if (!child) throw new Error("Memory review conversation is unavailable.");
-            const sizes = await Promise.all([paths.user, paths.memory].map(path => readFile(path, "utf8").then(codePointLength)));
+            const sizes = await Promise.all([paths.user, paths.memory].map(path =>
+              withMemoryFileLock(path, () => readFile(path, "utf8").then(codePointLength))));
             const prompt = buildMemoryCurationPrompt(collected.messages, { characters: sizes[0]! + sizes[1]! }, paths);
             const submission = await child.submit({ type: "input", content: prompt, requestId: `piko:memory-curation:${taskRecord.id}`, whenBusy: "reject" }, ctx);
             const settled = await submission.wait(ctx);
@@ -127,6 +132,8 @@ function createCurationTask(workspace: string, bindings: (owner: ConversationId)
           } catch {
             if (runtime.signal.aborted) return;
             await fail(owner, taskRecord.id, runtime, ctx);
+          } finally {
+            if (childId !== undefined) memoryReviewGuard.clear(childId);
           }
         });
         reviewing = review.catch(() => {});
@@ -244,7 +251,7 @@ export class MemoryCurationService {
     await this.harness.commit(async tx => {
       const state = await tx.doc(MemoryCurationDoc, this.owner);
       if (this.closing || state.activeTaskId !== null || state.cursor !== snapshot.fromEntryId) return;
-      if (this.owner !== ROOT_CONVERSATION_ID && !(await tx.doc(AssistantDefinitions)).items.some(item => item.conversationId === this.owner && !item.deleting)) return;
+      if (!(await tx.doc(AssistantDefinitions)).items.some(item => item.conversationId === this.owner && !item.deleting)) return;
       const live = await tx.doc(LiveDoc, this.owner);
       const inbox = await tx.doc(InboxDoc, this.owner);
       const busy = !!live.run || inbox.items.some(item => item.mode !== "write");
@@ -261,6 +268,7 @@ export class MemoryCurationService {
 
 export function createMemoryCurationExtension(options: { workspace: string; bindings: (owner: ConversationId) => ReadonlyMap<number, string>;
   background: () => Promise<BackgroundSelection | undefined>; coding: CodingExtension }) {
+  const memoryReviewGuard = new MemoryReviewGuard();
   const tools = curatorTools(options.coding);
   const wraps = tools.map(tool => wrapTool(tool as ToolRegistration, original => ({ ...original,
     async execute(args, api, ctx) {
@@ -269,16 +277,35 @@ export function createMemoryCurationExtension(options: { workspace: string; bind
       const input = args as { path: string };
       const path = resolve(options.workspace, input.path);
       const allowed = (tool.name === "read" ? files.read : files.write).includes(path);
-      if (!allowed || await realpath(dirname(path)) !== dirname(path)) throw new Error("Path is outside this memory review.");
-      const info = await lstat(path).catch(error => {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        return undefined;
+      if (!allowed) throw new Error("Path is outside this memory review.");
+      return withMemoryFileLock(path, async key => {
+        if (await realpath(dirname(path)) !== dirname(path)) throw new Error("Path is outside this memory review.");
+        const info = await lstat(path).catch(error => {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          return undefined;
+        });
+        if (info && !info.isFile()) throw new Error("Memory files must be regular files.");
+        if (tool.name === "read") {
+          const beforeRevision = await readMemoryRevision(path);
+          try {
+            const result = await original.execute({ ...input, path }, api, ctx);
+            memoryReviewGuard.recordObserved(api.conversationId, key, beforeRevision);
+            return result;
+          } catch (error) {
+            if (beforeRevision === MISSING_MEMORY_REVISION)
+              memoryReviewGuard.recordObserved(api.conversationId, key, MISSING_MEMORY_REVISION);
+            throw error;
+          }
+        }
+        const currentRevision = await readMemoryRevision(path);
+        memoryReviewGuard.assertObserved(api.conversationId, key, currentRevision);
+        const result = await original.execute({ ...input, path }, api, ctx);
+        memoryReviewGuard.recordObserved(api.conversationId, key, await readMemoryRevision(path));
+        return result;
       });
-      if (info && !info.isFile()) throw new Error("Memory files must be regular files.");
-      return original.execute({ ...input, path }, api, ctx);
     },
   })));
   const guard = defineExtension({ name: "piko-memory-files", wraps });
-  const task = createCurationTask(options.workspace, options.bindings, options.background, options.coding, guard, tools);
+  const task = createCurationTask(options.workspace, options.bindings, options.background, options.coding, guard, tools, memoryReviewGuard);
   return { task, guard, extension: defineExtension({ name: "piko-memory-curation", tasks: [task] }) };
 }

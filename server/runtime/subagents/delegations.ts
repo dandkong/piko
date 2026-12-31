@@ -1,4 +1,4 @@
-import { ROOT_CONVERSATION_ID, type Agent, type ConversationId, type Tx } from "@earendil-works/pi-durable";
+import type { Agent, ConversationId, Tx } from "@earendil-works/pi-durable";
 import { initializeAgentResources, type AgentResourcePolicy } from "../agents/resources";
 import { BACKGROUND_AGENT_INSTRUCTIONS, backgroundAgent, childScope, type BackgroundSelection } from "../background";
 import { AssistantDefinitions } from "../assistants";
@@ -33,7 +33,6 @@ export async function initializeDelegation(tx: Tx, child: ConversationId) {
 }
 
 export async function isActiveChat(tx: Tx, id: ConversationId): Promise<boolean> {
-  if (id === ROOT_CONVERSATION_ID) return true;
   const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === Number(id));
   if (assistant) return !assistant.deleting;
   try {

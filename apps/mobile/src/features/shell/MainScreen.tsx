@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, type GestureResponderEvent } from "react-native";
+import { Keyboard, View, type GestureResponderEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppShell } from "./AppShell";
 import type { AppTab } from "../../navigation";
@@ -10,6 +10,7 @@ import { ChatTab, MESSAGE_GAP } from "../chat/ChatTab";
 import { AttachmentPreviewPanel } from "../chat/AttachmentPreviewPanel";
 import type { MessageAttachment } from "../../../../../shared/chat";
 import { useSideChats } from "../chat/side-chats";
+import { refreshModelReadiness } from "../chat/useConversationObservation";
 import { useAppEvents } from "../../api/useAppEvents";
 import { useReplySound } from "../chat/reply-sound";
 import { ArtifactsTab } from "../artifacts/ArtifactsScreen";
@@ -23,6 +24,7 @@ import type { SideChatActions } from "./SideChatList";
 import { AssistantEditor, useAssistants, type AssistantActions } from "./Assistants";
 import { MAIN_ASSISTANT, assistantId, assistantKey } from "../../../../../shared/assistants";
 import { SettingsSheet } from "../settings/SettingsSheet";
+import { ErrorNotice } from "../../components/ErrorNotice";
 import type { FeedbackTone, FeedbackToastMessage } from "../../components/FeedbackToast";
 import { errorMessage } from "../../api/errors";
 import { useTranslation } from "../../i18n";
@@ -31,7 +33,7 @@ type DataTab = Exclude<AppTab, "Chat">;
 
 /** Visited tabs and conversations keep their data owners, not their hidden UI. */
 export function MainScreen() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [tab, setTab] = useState<AppTab>("Chat");
   const [visitedTabs, setVisitedTabs] = useState<readonly DataTab[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
@@ -60,10 +62,15 @@ export function MainScreen() {
   const drawerOpen = !sidebar && menuOpen;
   const activeId = tab === "Chat" ? selectedId : undefined;
   const sides = useSideChats();
-  const assistants = useAssistants();
+  const directory = useAssistants();
   const [editingAssistant, setEditingAssistant] = useState<string>();
   const { playReplySound } = useReplySound();
   const [unreadIds, setUnreadIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [mainUnread, setMainUnread] = useState(false);
+  const isMainChatActive = tab === "Chat" && selectedId === undefined;
+  useEffect(() => {
+    if (isMainChatActive) setMainUnread(false);
+  }, [isMainChatActive]);
   const clearUnread = useCallback((id: string) => {
     setUnreadIds(current => {
       if (!current.has(id)) return current;
@@ -75,14 +82,18 @@ export function MainScreen() {
   const lastReply = useRef(new Map<string | null, bigint>());
   useAppEvents(notice => {
     if (notice.type === "ready" || notice.type === "side-chats-changed") sides.sync();
-    if (notice.type === "ready" || notice.type === "assistants-changed") assistants.sync();
+    if (notice.type === "ready" || notice.type === "assistants-changed") directory.sync();
+    if (notice.type === "models-changed" || notice.type === "ready") refreshModelReadiness();
     if (notice.type !== "reply-completed") return;
     const id = notice.conversationId;
     const replyId = BigInt(notice.replyId);
     if ((lastReply.current.get(id) ?? 0n) >= replyId) return;
     lastReply.current.set(id, replyId);
-    if (id !== null && id !== activeId)
+    if (id === null) {
+      if (!isMainChatActive) setMainUnread(true);
+    } else if (id !== activeId) {
       setUnreadIds(current => current.has(id) ? current : new Set([...current, id]));
+    }
     playReplySound();
   });
   useEffect(() => {
@@ -172,23 +183,25 @@ export function MainScreen() {
     setSelectedId(current => current === id ? undefined : current);
     setVisited(current => current.filter(value => value !== id));
     clearUnread(id);
-    if (assistantId(id) !== undefined) void assistants.refresh();
+    if (assistantId(id) !== undefined) void directory.refresh();
     else void sides.refresh();
-  }, [activeChat?.id, activeChat?.chat.deleted, assistants.refresh, sides.refresh, clearUnread]);
+  }, [activeChat?.id, activeChat?.chat.deleted, directory.refresh, sides.refresh, clearUnread]);
   const navigationActions: SideChatActions & AssistantActions & {
     activeTab: AppTab;
     onSelectTab: (value: AppTab, event?: GestureResponderEvent) => void;
     onOpenSettings: () => void;
   } = {
+    mainAssistant: directory.main,
+    mainUnread,
     activeTab: tab,
     activeSideChatId: tab === "Chat" && assistantId(selectedId) === undefined ? selectedId : undefined,
-    assistants: assistants.items,
+    assistants: directory.assistants,
     activeAssistantId: tab === "Chat" ? assistantId(selectedId) : undefined,
-    assistantError: assistants.error,
-    onRefreshAssistants: () => void assistants.refresh(),
+    assistantError: directory.error,
+    onRefreshAssistants: () => void directory.refresh(),
     onSelectAssistant: (id, event) => selectChat(assistantKey(id), event),
-    onCreateAssistant: () => { setMenuOpen(false); setEditingAssistant("new"); },
-    onEditAssistant: id => { setMenuOpen(false); setEditingAssistant(id); },
+    onCreateAssistant: () => { clearFocusRequest(); setMenuOpen(false); setEditingAssistant("new"); },
+    onEditAssistant: id => { clearFocusRequest(); setMenuOpen(false); setEditingAssistant(id); },
     onSelectTab: selectTab,
     sideChats: sides.items,
     unreadSideChatIds: unreadIds,
@@ -211,7 +224,9 @@ export function MainScreen() {
     onOpenSettings: () => { clearFocusRequest(); setSettingsOpen(true); },
   };
   const currentAssistantId = tab === "Chat" ? assistantId(selectedId) : undefined;
-  const chatIdentity = (currentAssistantId && assistants.items.find(item => item.id === currentAssistantId)) || MAIN_ASSISTANT;
+  const chatIdentity = currentAssistantId
+    ? directory.assistants.find(item => item.id === currentAssistantId)
+    : directory.main;
   return (
     <AppShell
       wide={wideShell}
@@ -239,7 +254,31 @@ export function MainScreen() {
             onClose={() => setSettingsOpen(false)}
             onToast={showToast}
           />
-          {editingAssistant && <AssistantEditor key={editingAssistant} id={editingAssistant} onClose={() => setEditingAssistant(undefined)} onSaved={a => { setEditingAssistant(undefined); void assistants.refresh(); selectChat(assistantKey(a.id)); }} onDeleted={id => { const key = assistantKey(id); clearUnread(key); setEditingAssistant(undefined); setSelectedId(current => current === key ? undefined : current); setVisited(current => current.filter(value => value !== key)); void assistants.refresh(); }} />}
+          {editingAssistant && (
+            <AssistantEditor
+              key={editingAssistant}
+              id={editingAssistant}
+              onClose={() => setEditingAssistant(undefined)}
+              onSaved={(saved, created) => {
+                setEditingAssistant(undefined);
+                if (saved) directory.apply(saved);
+                void directory.refresh();
+                if (created && saved && saved.id !== MAIN_ASSISTANT.id) {
+                  selectChat(assistantKey(saved.id));
+                }
+                showToast(t(created ? "assistant.created" : "assistant.saved"), "info");
+              }}
+              onDeleted={id => {
+                const key = assistantKey(id);
+                clearUnread(key);
+                setEditingAssistant(undefined);
+                setSelectedId(current => current === key ? undefined : current);
+                setVisited(current => current.filter(value => value !== key));
+                void directory.refresh();
+                showToast(t("assistant.deleted"), "info");
+              }}
+            />
+          )}
           <AttachmentPreviewPanel file={attachmentPreview} onClose={() => setAttachmentPreview(undefined)} />
           <ContentPreviewPanel open={taskPromptPreview !== undefined} title={t("tasks.prompt")}
             closeLabel={t("tasks.closePrompt")} onClose={() => setTaskPromptPreview(undefined)}
@@ -252,6 +291,12 @@ export function MainScreen() {
         </>
       }
       identity={chatIdentity}
+      onPressAvatar={chatIdentity ? () => {
+        clearFocusRequest();
+        Keyboard.dismiss();
+        setMenuOpen(false);
+        setEditingAssistant(chatIdentity.id);
+      } : undefined}
       status={chat?.status ?? ""}
       footerHeight={footerHeight}
       onHeaderHeightChange={(value) => {
@@ -265,7 +310,7 @@ export function MainScreen() {
         tab === "Chat" && chat ? (
           <ChatComposer
             key={activeId ?? "main"}
-            recipientName={chatIdentity.name}
+            recipientName={chatIdentity?.name ?? ""}
             focusRequested={!!focusRequest && focusRequest.id === activeId}
             onFocusRequestHandled={clearFocusRequest}
             draft={chat.draft}
@@ -284,6 +329,16 @@ export function MainScreen() {
         ) : null
       }
     >
+      {!directory.main && directory.error ? (
+        <View style={{ paddingTop: Math.max(headerHeight + MESSAGE_GAP, 72), zIndex: 3 }}>
+          <ErrorNotice
+            message={directory.error}
+            actionLabel={language === "zh-CN" ? "重新加载" : "Reload"}
+            onAction={() => void directory.refresh()}
+            testID="main-assistant-missing-error"
+          />
+        </View>
+      ) : null}
       <TabPanels
         tab={tab}
         visited={visitedTabs}

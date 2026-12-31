@@ -4,7 +4,8 @@ export const APP_EVENTS_PATH = "/api/app/events";
 export type AppEvent =
   | { type: "reply-completed"; conversationId: string | null; replyId: string }
   | { type: "side-chats-changed" }
-  | { type: "assistants-changed" };
+  | { type: "assistants-changed" }
+  | { type: "models-changed" };
 
 /** Reconnect starts with ready; application events are not replayed. */
 export type AppStreamEvent = AppEvent | { type: "ready" };
@@ -15,6 +16,7 @@ export function decodeAppStreamEvent(value: unknown): AppStreamEvent | undefined
   const item = value as Record<string, unknown>;
   switch (item.type) {
     case "ready": return { type: "ready" };
+    case "models-changed":
     case "side-chats-changed":
     case "assistants-changed": return { type: item.type };
     case "reply-completed":

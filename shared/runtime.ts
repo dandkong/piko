@@ -1,6 +1,5 @@
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ModelSelection = { provider: string; model: string; thinking?: ThinkingLevel };
-export type RuntimeSelection = ModelSelection | { thinking: ThinkingLevel };
 export type CompactionResult = { status: "compacted" } | { status: "cancelled" };
 export type ActiveCompaction = { id: string; reason: "manual" | "threshold" | "overflow" };
 export type CompactionEvent = { type: "compaction"; phase: "start"; id: string; reason: ActiveCompaction["reason"] }

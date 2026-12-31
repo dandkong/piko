@@ -55,7 +55,7 @@ export class DurableChatSession implements ChatSession {
     private readonly config: WorkspaceModelConfig,
     private readonly searchConfigured: boolean,
     private readonly assertWritable: () => Promise<void> = async () => {},
-    private readonly configuredModel: () => Promise<ModelSelection | undefined> = async () => config.main,
+    private readonly configuredModel: () => Promise<ModelSelection | undefined> = async () => config.defaultModel,
   ) {
     this.control = new ConversationControl(
       harness,
@@ -347,9 +347,10 @@ export class DurableChatSession implements ChatSession {
     };
   }
   async modelReady() {
-    if (!this.config.main) return false;
-    return (await this.config.models.getAvailable(this.config.main.provider))
-      .some(model => model.id === this.config.main!.model);
+    const profile = await this.configuredModel();
+    if (!profile) return false;
+    return (await this.config.models.getAvailable(profile.provider))
+      .some(model => model.id === profile.model);
   }
 
   private async requireCurrentAgent() {

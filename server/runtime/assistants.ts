@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { AgentDoc, ROOT_CONVERSATION_ID, configure, defineDoc, defineDocFamily, type Agent, type ConversationId, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { SqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite";
-import { ASSISTANT_DESCRIPTION_LIMIT, DEFAULT_ASSISTANT_AVATAR, isAssistantAvatarId, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
+import { ASSISTANT_DESCRIPTION_LIMIT, DEFAULT_ASSISTANT_AVATAR, isAssistantAvatarId, ASSISTANT_INSTRUCTIONS_LIMIT, ASSISTANT_NAME_LIMIT, MAIN_ASSISTANT, type AssistantListItem, type AssistantDraft, type AssistantSummary, type AssistantDetail } from "../../shared/assistants";
 import { stageTasksForDeletedOwner, TaskDefinitions } from "./tasks/documents";
 import { readChatActivity } from "./chat-activity";
 import { latestChatReply } from "./chat-reply";
@@ -10,19 +10,34 @@ import { assistantScope } from "./background";
 import { ensureAgentMemory } from "../workspace";
 import { setAgentResources, workspaceAgentResources } from "./agents/resources";
 import type { StorageMaintenance } from "./storage-maintenance";
+import type { WorkspaceModelConfig } from "./model-config";
+import { applyAssistantModelPatch, readAssistantModelPatch, validateAssistantModelPatch } from "./assistant-models";
 
-export type AssistantRecord = AssistantSummary & {
-  conversationId: number;
-  deleting?: boolean;
+const MAIN_ASSISTANT_DESCRIPTION = "Main chat assistant. Messages sent here go to the main conversation.";
+
+type AssistantPreferences = {
   telegramBotToken?: string;
   model?: NonNullable<import("../../shared/settings").AssistantModelPreferences["model"]>;
   thinking?: import("../../shared/runtime").ThinkingLevel;
+};
+export type AssistantRecord = AssistantSummary & AssistantPreferences & {
+  conversationId: number;
+  deleting?: boolean;
 };
 export const AssistantDefinitions = defineDoc<{ items: AssistantRecord[] }>({
   kind: "piko.assistants", version: 1, scope: "session",
   // The directory is current settings; replacing a Token must not keep older revisions.
   checkpointWhen: () => true, initial: () => ({ items: [] }),
 });
+export function createMainAssistantRecord(): AssistantRecord {
+  return {
+    id: MAIN_ASSISTANT.id,
+    name: MAIN_ASSISTANT.name,
+    description: MAIN_ASSISTANT_DESCRIPTION,
+    avatarId: MAIN_ASSISTANT.avatarId,
+    conversationId: Number(ROOT_CONVERSATION_ID),
+  };
+}
 export const AssistantCreates = defineDocFamily<{ hash: string; id: string }, null>({
   kind: "piko.assistant-creates", version: 1, scope: "session", family: true,
   checkpointWhen: () => false, initial: () => ({ hash: "", id: "" }),
@@ -57,6 +72,7 @@ export class Assistants {
     private readonly harness: Harness,
     private readonly workspace: string,
     private readonly rootAgent: () => Promise<Agent>,
+    private readonly config: WorkspaceModelConfig,
     private readonly maintenance: StorageMaintenance,
     private readonly database: SqliteDatabase,
     private readonly session: (id: ConversationId, allowDeleting: boolean) => Promise<{ remove(operation: () => Promise<void>): Promise<void> }>,
@@ -80,15 +96,21 @@ export class Assistants {
   async detail(id: string): Promise<AssistantDetail> {
     return this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id, true);
-      const agent = await tx.doc(AgentDoc, item.conversationId as ConversationId);
-      return { ...assistantSummary(item), instructions: agent.instructions ?? "", telegramBotBound: !!item.telegramBotToken,
-        taskCount: (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks.filter(task => task.ownerConversationId === item.conversationId).length };
+      const conversationId = item.conversationId as ConversationId;
+      const agent = await tx.doc(AgentDoc, conversationId);
+      return {
+        ...assistantSummary(item),
+        instructions: agent.instructions ?? "",
+        telegramBotBound: !!item.telegramBotToken,
+        taskCount: (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks.filter(task => task.ownerConversationId === conversationId).length,
+      };
     }, ctx);
   }
   async create(requestId: string, input: unknown): Promise<AssistantDetail> {
     const draft = validateAssistantDraft(input);
     const hash = createHash("sha256").update(JSON.stringify(draft)).digest("hex");
     const root = await this.rootAgent();
+    const defaultModel = this.config.defaultModel;
     return this.harness.commit(async tx => {
       const receipt = await tx.doc(AssistantCreates, requestId, null);
       if (receipt.id) {
@@ -98,7 +120,14 @@ export class Assistants {
         return { ...assistantSummary(item), instructions: agent.instructions ?? "", telegramBotBound: !!item.telegramBotToken };
       }
       const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
-      await configure(tx, conversation.id, { cwd: this.workspace, model: root.model, thinkingLevel: root.thinkingLevel, ...assistantScope(root), instructions: draft.instructions });
+      await configure(tx, conversation.id, {
+        cwd: this.workspace,
+        ...(defaultModel
+          ? { model: { provider: defaultModel.provider, modelId: defaultModel.model }, thinkingLevel: defaultModel.thinking ?? "off" }
+          : { model: null, thinkingLevel: "off" }),
+        ...assistantScope(root),
+        instructions: draft.instructions,
+      });
       const item: AssistantRecord = { id: randomUUID(), name: draft.name, description: draft.description, avatarId: draft.avatarId ?? DEFAULT_ASSISTANT_AVATAR, conversationId: Number(conversation.id) };
       ensureAgentMemory(this.workspace, item.id);
       await setAgentResources(tx, conversation.id, workspaceAgentResources(this.workspace, item.id));
@@ -111,28 +140,48 @@ export class Assistants {
     return this.harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.flatMap(item =>
       !item.deleting && item.telegramBotToken ? [{ id: item.id, token: item.telegramBotToken }] : []), ctx);
   }
-  async update(id: string, input: unknown, telegramBotToken?: string): Promise<AssistantDetail> {
+  async updateRecord(id: string, input: unknown, telegramBotToken?: string, modelPreferences?: unknown): Promise<{ detail: AssistantDetail; modelChanged: boolean }> {
     const draft = validateAssistantDraft(input);
-    return this.patch(id, draft, telegramBotToken);
+    return this.patchRecord(id, draft, telegramBotToken, modelPreferences);
   }
-  patch(id: string, patch: AssistantPatch, telegramBotToken?: string): Promise<AssistantDetail> {
-    if (!Object.keys(patch).length) throw new AssistantError("Provide at least one setting to update.", 422);
+  patch(id: string, patch: AssistantPatch): Promise<AssistantDetail> {
+    return this.patchRecord(id, patch).then(result => result.detail);
+  }
+  private async patchRecord(id: string, patch: AssistantPatch, telegramBotToken?: string, modelPreferences?: unknown): Promise<{ detail: AssistantDetail; modelChanged: boolean }> {
+    if (!Object.keys(patch).length && telegramBotToken === undefined && modelPreferences === undefined)
+      throw new AssistantError("Provide at least one setting to update.", 422);
+    const modelPatch = modelPreferences === undefined ? undefined : readAssistantModelPatch(modelPreferences);
+    if (modelPatch) await validateAssistantModelPatch(modelPatch, this.config);
     return this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id);
       const conversationId = item.conversationId as ConversationId;
       const previous = (await tx.doc(AgentDoc, conversationId)).instructions ?? "";
-      const draft = validateAssistantDraft({ name: patch.name ?? item.name, description: patch.description ?? item.description,
-        instructions: patch.instructions ?? previous, avatarId: patch.avatarId ?? item.avatarId });
-      item.name = draft.name; item.description = draft.description;
-      if (draft.avatarId !== undefined) item.avatarId = draft.avatarId;
-      if (previous !== draft.instructions) await configure(tx, conversationId, { instructions: draft.instructions });
+      const draft = validateAssistantDraft({
+        name: patch.name ?? item.name, description: patch.description ?? item.description,
+        instructions: patch.instructions ?? previous, avatarId: patch.avatarId ?? item.avatarId,
+      });
+      item.name = draft.name;
+      item.description = draft.description;
+      if (draft.avatarId) item.avatarId = draft.avatarId;
+      if (previous !== draft.instructions) await configure(tx, conversationId, { instructions: draft.instructions || null });
       if (telegramBotToken !== undefined) {
-        if (telegramBotToken) item.telegramBotToken = telegramBotToken; else delete item.telegramBotToken;
+        if (telegramBotToken) item.telegramBotToken = telegramBotToken;
+        else delete item.telegramBotToken;
       }
-      return { ...assistantSummary(item), instructions: draft.instructions, telegramBotBound: !!item.telegramBotToken };
+      const modelChanged = modelPatch ? applyAssistantModelPatch(item, modelPatch, this.config) : false;
+      return {
+        detail: {
+          ...assistantSummary(item),
+          instructions: draft.instructions,
+          telegramBotBound: !!item.telegramBotToken,
+          taskCount: (await tx.doc(TaskDefinitions, ROOT_CONVERSATION_ID)).tasks.filter(task => task.ownerConversationId === conversationId).length,
+        },
+        modelChanged,
+      };
     }, ctx);
   }
   remove(id: string): Promise<void> {
+    if (id === MAIN_ASSISTANT.id) return Promise.reject(new AssistantError("The main assistant cannot be deleted.", 403));
     const operation = this.deletionLine.catch(() => {}).then(async () => {
       const conversationId = await this.harness.commit(async tx =>
         (await requireAssistant(tx, id, true)).conversationId as ConversationId, ctx);

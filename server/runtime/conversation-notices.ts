@@ -48,6 +48,8 @@ export class ConversationNotices {
           const old = this.chats.get(id);
           this.chats.set(id, { ...metadata, running: old?.running ?? false, queued: old?.queued ?? false });
         };
+        const completed: { key: string | null; answer: string }[] = [];
+        const changed = new Set<List>();
         // Register metadata before processing activity in the same publication.
         for (const change of publication.changes) {
           if (change.type !== "document") continue;
@@ -76,8 +78,6 @@ export class ConversationNotices {
             }
           }
         }
-        const completed: { key: string | null; answer: string }[] = [];
-        const changed = new Set<List>();
         for (const change of publication.changes) {
           if (change.type === "document" && change.kind === "change" && change.conversationId !== undefined) {
             const id = change.conversationId;
@@ -97,7 +97,8 @@ export class ConversationNotices {
             if (input.conversationId !== ROOT_CONVERSATION_ID && (!chat || chat.deleting)) continue;
             // List snapshots depend on the latest successful answer.
             if (chat) changed.add(chat.list);
-            completed.push({ key: chat?.key ?? null, answer: String(input.answer) });
+            const completedKey = input.conversationId === ROOT_CONVERSATION_ID ? null : chat?.key ?? null;
+            completed.push({ key: completedKey, answer: String(input.answer) });
           }
         }
         for (const [id, { list, value }] of before) {

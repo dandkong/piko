@@ -15,9 +15,9 @@ const profileSchema = object({
 
 /** Piko owns model presets, not Durable's retry or compaction policies. */
 export const agentSchema = object({
-  /** Fixed role slots: main is the global front-chat model, background runs delegated work. */
+  /** The workspace default applies to side chats and assistants without overrides. */
   profiles: object({
-    main: Type.Optional(profileSchema),
+    default: Type.Optional(profileSchema),
     background: Type.Optional(profileSchema),
     backgroundThinking: Type.Optional(thinkingSchema),
   }),

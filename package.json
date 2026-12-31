@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "migrate:assistants": "bun scripts/migrate-assistants.ts",
     "start": "bun server/index.ts --web",
     "start:api": "bun server/index.ts",
     "dev": "bun scripts/dev.ts",

@@ -1,7 +1,6 @@
 import {
   defineExtension,
   defineTool,
-  ROOT_CONVERSATION_ID,
   type ConversationId,
   type Storage,
   type ToolExecutionResult,
@@ -30,7 +29,7 @@ async function searchScope(tx: Tx, caller: ConversationId): Promise<Conversation
   if (!await isActiveChat(tx, caller)) return undefined;
   const assistants = (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting);
   const sides = (await sideChats(tx)).filter(item => item.archivedAt === null);
-  return [ROOT_CONVERSATION_ID, ...assistants.map(item => item.conversationId as ConversationId),
+  return [...assistants.map(item => item.conversationId as ConversationId),
     ...sides.map(item => Number(item.id) as ConversationId)];
 }
 

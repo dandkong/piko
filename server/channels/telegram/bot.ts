@@ -3,10 +3,11 @@ import type { ConversationStores } from "../../chat/stores";
 import { TelegramApi, telegramErrorCode, telegramPollingErrorFields } from "./api";
 import { telegramReplyText } from "./quote";
 import { TelegramChannel, TELEGRAM_COMMANDS, type TelegramRuntime } from "./channel";
-import type { TelegramConfig } from "../../config";
 import type { AttachmentStore } from "../../attachments/store";
 import { MAX_ATTACHMENTS } from "../../../shared/chat";
 import { logInfo, logWarn } from "../../logging";
+
+export type TelegramConfig = { token: string; userId: string };
 
 const POLL_TIMEOUT_SECONDS = 5;
 // Leave room for network and proxy latency beyond the server's long poll.
@@ -22,8 +23,9 @@ export class TelegramBot {
   private stopping = false;
   private phase: "init" | "set_commands" | "resolve_conversation" | "start_polling" | "polling" = "init";
   constructor(private readonly config: TelegramConfig, private readonly conversations: ConversationStores, private readonly runtime: TelegramRuntime,
-    private readonly attachments: AttachmentStore, private readonly onExitRequest: () => void, bot?: Bot,
-    private readonly onFailure?: () => void, private readonly target?: { id: string; discardQueued?: boolean; onReady?: (username: string) => void }) {
+    private readonly attachments: AttachmentStore, private readonly onExitRequest: () => void,
+    private readonly target: { id: string; discardQueued?: boolean; onReady?: (username: string) => void },
+    bot?: Bot, private readonly onFailure?: () => void) {
     this.bot = bot ?? createTelegramBotClient(config.token);
     this.api = new TelegramApi(this.bot, attachments);
     // A failed update is logged without taking down grammY's polling loop.
@@ -70,22 +72,22 @@ export class TelegramBot {
     if (this.stopping) return;
     const info = this.bot.botInfo;
     const botId = String(info.id);
-    if (this.target && info.has_topics_enabled) throw new Error("Assistant Bot requires ordinary private chats.");
+    if (info.has_topics_enabled) throw new Error("Assistant Bot requires ordinary private chats.");
     this.phase = "set_commands";
     await this.bot.api.setMyCommands(TELEGRAM_COMMANDS, {}, signal);
     if (this.stopping) return;
     this.phase = "resolve_conversation";
-    const store = this.target ? await this.conversations.assistant(this.target.id) : this.conversations.main;
+    const store = await this.conversations.assistant(this.target.id);
     if (this.stopping) return;
     this.channel = new TelegramChannel({ botId, username: info.username!, userId: this.config.userId },
-      store, this.runtime, this.api, this.attachments, this.onExitRequest, undefined, this.target);
+      store, this.runtime, this.api, this.attachments, this.onExitRequest, this.target);
     // grammY owns the cursor, webhook removal and polling retries (except fatal errors such as 409).
     this.phase = "start_polling";
-    this.polling = this.bot.start({ timeout: POLL_TIMEOUT_SECONDS, drop_pending_updates: this.target?.discardQueued, allowed_updates: ["message", "callback_query"],
+    this.polling = this.bot.start({ timeout: POLL_TIMEOUT_SECONDS, drop_pending_updates: this.target.discardQueued, allowed_updates: ["message", "callback_query"],
       onStart: info => {
         this.phase = "polling";
-        if (info.username) this.target?.onReady?.(info.username);
-        logInfo("telegram.polling.started", { assistantId: this.target?.id });
+        if (info.username) this.target.onReady?.(info.username);
+        logInfo("telegram.polling.started", { assistantId: this.target.id });
       },
     }).catch(error => this.failed(error));
   }
@@ -96,7 +98,7 @@ export class TelegramBot {
     // Never log the SDK error itself: its request URL may contain the token.
     const { telegramCode, apiMethod, conflict } = telegramPollingErrorFields(error);
     logWarn("telegram.polling.failed", {
-      assistantId: this.target?.id, stage: apiMethod ?? this.phase, telegramCode, conflict,
+      assistantId: this.target.id, stage: apiMethod ?? this.phase, telegramCode, conflict,
     });
     this.onFailure?.();
   }

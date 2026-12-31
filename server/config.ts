@@ -13,14 +13,14 @@ export type ServerConfig = {
   port: number;
   maxRequestBytes: number;
 };
-export type TelegramConfig = { token: string; userId: string };
+export type TelegramChannelConfig = { userId: string };
 export type PikoConfig = {
   paths: WorkspacePaths;
   http: ServerConfig;
   tools: WebToolsConfig;
   peerMessaging?: PeerConfig;
   channels: {
-    telegram: { enabled: false } | ({ enabled: true } & TelegramConfig);
+    telegram: TelegramChannelConfig;
   };
 };
 const text = Type.String({ minLength: 1 });
@@ -37,7 +37,7 @@ const applicationSchema = object({
   agent: agentSchema,
   peerMessaging: peerMessagingSchema,
   channels: object({
-    telegram: object({ enabled: Type.Boolean(), userId: Type.Optional(text) }),
+    telegram: object({ userId: Type.Optional(text) }),
   }),
   tools: object({ web_search: webSearchTool, web_extract: tool }),
 });
@@ -82,37 +82,23 @@ export function validateApplicationSettings(value: unknown): ApplicationSettings
     const field =
       error?.instancePath?.slice(1).replaceAll("/", ".") || "configuration";
     throw new Error(
-      `Invalid configuration in piko.json at ${field}: JSON accepts only application behavior, not deployment parameters or credentials.`,
+      `Invalid configuration in piko.json at ${field}. Upgrading? Stop Piko and check with bun run migrate:assistants.`,
     );
   }
   return value;
 }
 
-export function readApplicationSettings(home: string): ApplicationSettings {
-  const path = join(home, "config", "piko.json");
-  const file = readJsonValue(path, {});
+export function parseApplicationSettings(file: unknown): ApplicationSettings {
   if (!record(file)) invalid("configuration", "a JSON object");
   return validateApplicationSettings(merge(defaultPikoFile, file));
 }
 
-function telegramConfig(
-  settings: ApplicationSettings["channels"]["telegram"],
-  env: Record<string, string | undefined>,
-): PikoConfig["channels"]["telegram"] {
-  if (!settings.enabled) return { enabled: false };
-  const token = env.PIKO_TELEGRAM_BOT_TOKEN?.trim();
-  if (!token)
-    invalid(
-      "PIKO_TELEGRAM_BOT_TOKEN",
-      "a backend environment token when Telegram is enabled",
-    );
-  const userId = settings.userId?.trim() ?? "";
-  if (!/^[1-9]\d*$/.test(userId) || !Number.isSafeInteger(Number(userId)))
-    invalid(
-      "channels.telegram.userId",
-      "a positive numeric Telegram user ID in piko.json",
-    );
-  return { enabled: true, token, userId };
+export function readApplicationSettings(home: string): ApplicationSettings {
+  return parseApplicationSettings(readJsonValue(join(home, "config", "piko.json"), {}));
+}
+
+export function isValidTelegramUserId(value: string): boolean {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
 }
 
 /** JSON behavior and environment deployment have disjoint fields; neither overrides the other. */
@@ -134,7 +120,9 @@ export function loadPikoConfig(
     invalid("PIKO_PORT", "an integer from 1 to 65535");
   const workspace = env.PIKO_WORKSPACE ?? join(root, "workspace");
   if (!isAbsolute(workspace)) invalid("PIKO_WORKSPACE", "an absolute path");
-  const telegram = telegramConfig(settings.channels.telegram, env);
+  const userId = settings.channels.telegram.userId?.trim() ?? "";
+  if (userId && !isValidTelegramUserId(userId)) invalid("channels.telegram.userId", "a positive numeric Telegram user ID");
+  const telegram = { userId };
   return {
     paths: workspacePaths(root, workspace),
     http: { ...defaultServerConfig(), hostname, port },

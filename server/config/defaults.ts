@@ -3,7 +3,7 @@ export const defaultPikoFile = {
   version: 1,
   agent: { profiles: {} },
   peerMessaging: { enabled: false },
-  channels: { telegram: { enabled: false } },
+  channels: { telegram: {} },
   tools: { web_search: { enabled: true, providers: ["brave", "exa", "tavily", "deepseek"] }, web_extract: { enabled: true } },
 };
 

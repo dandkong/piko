@@ -1,8 +1,6 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import {
-  closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync,
-  renameSync, rmSync, writeSync,
-} from "node:fs";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { atomicWriteBytes } from "../atomic-file";
 import { dirname, join, resolve } from "node:path";
 import type { ModelSelection, ThinkingLevel } from "../../shared/runtime";
 import type { SaveModelSettings } from "../../shared/settings";
@@ -22,7 +20,7 @@ export class SettingsValidationError extends Error {
 export type ModelSettingsState = {
   revision: string;
   mainModel: ModelSelection | null;
-  /** Null means dynamically follow main. */
+  /** Null means dynamically follow the workspace default. */
   backgroundModel: ModelSelection | null;
   backgroundThinking: ThinkingLevel | null;
 };
@@ -57,44 +55,42 @@ function assertRegularOrMissing(path: string) {
   }
 }
 
-function syncDirectory(path: string) {
-  let fd: number | undefined;
-  try { fd = openSync(path, "r"); fsyncSync(fd); }
-  catch { /* directory sync is not supported on every filesystem */ }
-  finally { if (fd !== undefined) closeSync(fd); }
-}
-
-function atomicWrite(path: string, content: string) {
+export function atomicWrite(path: string, content: string) {
   assertRegularOrMissing(path);
   const directory = dirname(path);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (!lstatSync(directory).isDirectory()) throw new SettingsValidationError("配置目录必须是普通目录。");
-  const temporary = join(directory, `.piko-model-settings-${randomUUID()}.tmp`);
-  const fd = openSync(temporary, "wx", 0o600);
-  try {
-    const bytes = Buffer.from(content);
-    let offset = 0;
-    while (offset < bytes.length) offset += writeSync(fd, bytes, offset);
-    fsyncSync(fd);
-  } catch (error) {
-    closeSync(fd);
-    rmSync(temporary, { force: true });
-    throw error;
-  }
-  closeSync(fd);
-  try {
-    renameSync(temporary, path);
-    syncDirectory(directory);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
+  atomicWriteBytes(path, Buffer.from(content));
+}
+
+const fileQueues = new Map<string, Promise<unknown>>();
+
+function serializeConfigWrite<T>(path: string, work: () => Promise<T> | T): Promise<T> {
+  const key = resolve(path);
+  const previous = fileQueues.get(key) ?? Promise.resolve();
+  const task = previous.catch(() => {}).then(work);
+  const settled = task.then(() => undefined, () => undefined);
+  fileQueues.set(key, settled);
+  void settled.then(() => {
+    if (fileQueues.get(key) === settled) fileQueues.delete(key);
+  });
+  return task;
+}
+
+export function updateTelegramSettings(home: string, userId: string): Promise<void> {
+  const path = join(resolve(home), "config", "piko.json");
+  return serializeConfigWrite(path, () => {
+    const application = readApplicationSettings(home);
+    if ((application.channels.telegram.userId ?? "") === userId) return;
+    application.channels.telegram = userId ? { userId } : {};
+    validateApplicationSettings(application);
+    atomicWrite(path, JSON.stringify(application, null, 2) + "\n");
+  });
 }
 
 /** Writes only the two user-selectable model profiles in piko.json; deployment settings stay read-only. */
 export class ModelSettingsStore {
   private readonly revisionSecret = randomBytes(32);
-  private queue: Promise<unknown> = Promise.resolve();
   private readonly home: string;
 
   constructor(home: string) { this.home = resolve(home); }
@@ -119,7 +115,7 @@ export class ModelSettingsStore {
     if (revision !== this.revision()) throw new SettingsRevisionConflictError();
     return {
       revision,
-      mainModel: selection(application.agent.profiles.main),
+      mainModel: selection(application.agent.profiles.default),
       backgroundModel: selection(application.agent.profiles.background),
       backgroundThinking: application.agent.profiles.background
         ? null : application.agent.profiles.backgroundThinking ?? null,
@@ -130,9 +126,7 @@ export class ModelSettingsStore {
     draft: SaveModelSettings,
     validate?: (candidate: Pick<ModelSettingsState, "mainModel" | "backgroundModel" | "backgroundThinking">) => Promise<void> | void,
   ): Promise<{ snapshot: ModelSettingsState; changed: boolean }> {
-    const task = this.queue.catch(() => {}).then(() => this.saveLocked(draft, validate));
-    this.queue = task;
-    return task;
+    return serializeConfigWrite(this.path(), () => this.saveLocked(draft, validate));
   }
 
   private async saveLocked(
@@ -148,7 +142,7 @@ export class ModelSettingsStore {
     const application: ApplicationSettings = structuredClone(readApplicationSettings(this.home));
     const main = profile(draft.mainModel);
     const background = profile(draft.backgroundModel);
-    application.agent.profiles.main = main;
+    application.agent.profiles.default = main;
     application.agent.profiles.background = background;
     application.agent.profiles.backgroundThinking = background
       ? undefined : draft.backgroundThinking ?? undefined;
@@ -164,7 +158,7 @@ export class ModelSettingsStore {
     });
     const current = readApplicationSettings(this.home);
     const changed = normalized({
-      mainModel: selection(current.agent.profiles.main),
+      mainModel: selection(current.agent.profiles.default),
       backgroundModel: selection(current.agent.profiles.background),
       backgroundThinking: current.agent.profiles.background
         ? null : current.agent.profiles.backgroundThinking ?? null,

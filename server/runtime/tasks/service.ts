@@ -44,7 +44,7 @@ import {
   Receipts,
   type StoredTask,
 } from "./documents";
-import { DEFAULT_ASSISTANT_AVATAR, MAIN_ASSISTANT } from "../../../shared/assistants";
+import { DEFAULT_ASSISTANT_AVATAR } from "../../../shared/assistants";
 import { assistantSummary, AssistantDefinitions } from "../assistants";
 import { logError, logInfo, logWarn } from "../../logging";
 
@@ -54,8 +54,7 @@ async function taskOwners(tx: Tx) {
 }
 function publicTask({ ownerConversationId, ...task }: StoredTask, owners: Awaited<ReturnType<typeof taskOwners>>): AssistantTask {
   const assistant = owners.find(item => item.conversationId === ownerConversationId);
-  const { name, avatarId } = ownerConversationId === ROOT_CONVERSATION_ID ? MAIN_ASSISTANT
-    : assistant ? assistantSummary(assistant) : { name: "", avatarId: DEFAULT_ASSISTANT_AVATAR };
+  const { name, avatarId } = assistant ? assistantSummary(assistant) : { name: "", avatarId: DEFAULT_ASSISTANT_AVATAR };
   return { ...plain(task), owner: { name, avatarId: avatarId ?? DEFAULT_ASSISTANT_AVATAR } };
 }
 async function definitions(tx: Tx) {
@@ -67,7 +66,7 @@ function find(values: Awaited<ReturnType<typeof definitions>>, id: string, actor
   return task;
 }
 async function ownerIsAvailable(tx: Tx, owner: ConversationId) {
-  return owner === ROOT_CONVERSATION_ID || (await tx.doc(AssistantDefinitions)).items.some(item => item.conversationId === owner && !item.deleting);
+  return (await tx.doc(AssistantDefinitions)).items.some(item => item.conversationId === owner && !item.deleting);
 }
 async function activeExecutions(tx: Tx, values: readonly StoredTask[]) {
   const owners = new Set(values.map(task => task.ownerConversationId));

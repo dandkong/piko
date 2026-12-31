@@ -1,8 +1,9 @@
+import { MAIN_ASSISTANT } from "../../shared/assistants";
 import { isRequestId } from "../../shared/chat";
 import type { AppRuntime } from "../runtime/types";
 import { validateAssistantDraft } from "../runtime/assistants";
 import type { AssistantTelegramBots } from "../channels/telegram/assistant-bots";
-import { json, readObjectBody } from "../http";
+import { HttpError, json, readObjectBody } from "../http";
 
 export async function assistantRequest(
   request: Request,
@@ -34,12 +35,14 @@ export async function assistantRequest(
       json({ ...value, telegramBotUsername: telegram?.username(id) });
     if (request.method === "GET") return detail(await runtime.assistants.detail(id));
     if (request.method === "PATCH") {
-      const { telegramBotToken, ...input } = await readObjectBody(request, maxBytes);
+      const { telegramBotToken, modelPreferences, ...input } = await readObjectBody(request, maxBytes);
+      if (telegramBotToken !== undefined && !telegram) throw new HttpError("Telegram is unavailable.", 503);
       const draft = validateAssistantDraft(input);
-      const save = (token?: string) => runtime.assistants.update(id, draft, token);
+      const save = (token?: string) => runtime.assistants.update(id, draft, token, modelPreferences);
       return detail(await (telegram && telegramBotToken !== undefined ? telegram.update(id, telegramBotToken, save) : save()));
     }
     if (request.method === "DELETE") {
+      if (id === MAIN_ASSISTANT.id) throw new HttpError("The default assistant cannot be deleted.", 409);
       const remove = () => runtime.assistants.remove(id);
       await (telegram ? telegram.remove(id, remove) : remove());
       await forget(id);

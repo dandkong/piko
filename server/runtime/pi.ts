@@ -15,7 +15,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { WorkspacePaths } from "../workspace";
 import { compatibleThinking } from "../../shared/thinking";
-import type { ModelSelection, RuntimeSelection } from "../../shared/runtime";
+import type { ModelSelection } from "../../shared/runtime";
 import type { AssistantSubagentsRuntime, AppRuntime } from "./types";
 import { ModelConfigurationError, RuntimeBusyError } from "./types";
 import { DurableChatSession } from "./conversation-session";
@@ -31,7 +31,6 @@ import { createAssistantTools } from "./assistant-tools";
 import {
   loadWorkspaceModels,
   availableBackground,
-  requireAvailableModel,
   type WorkspaceModelConfig,
 } from "./model-config";
 import { readConfigEnvironment } from "../config/files";
@@ -51,7 +50,7 @@ import { AppEventHub } from "../app-events/hub";
 import { ConversationNotices } from "./conversation-notices";
 import { openRuntime } from "./bootstrap";
 import { settingsSnapshot } from "./settings";
-import { assistantModelSettings, readAssistantModelPatch } from "./assistant-models";
+import { applyAssistantModelPatch, assistantModelSettings, readAssistantModelPatch, validateAssistantModelPatch } from "./assistant-models";
 import { ModelSettingsStore, SettingsValidationError } from "../settings/configuration";
 import type { SaveModelSettings } from "../../shared/settings";
 import type { ModelProfile } from "../config/schema";
@@ -62,6 +61,7 @@ import { join } from "node:path";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import { McpManager } from "./mcp/extension";
 import { readMcpConfig } from "../tools/mcp/config";
+import { WorkspaceMemoryStore } from "../memory/store";
 
 /** One owner for storage, scheduler and root-only services; per-chat controllers never close it. */
 class PikoRuntime {
@@ -179,8 +179,9 @@ class PikoRuntime {
         if (opening && (await opening).closed && this.sessions.get(id) === opening) this.sessions.delete(id);
       },
       () => this.main.native.agent(ctx),
+      () => this.config.defaultModel,
     );
-    this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), opened.maintenance, this.database,
+    this.assistants = new Assistants(harness, this.paths.workspace, () => this.main.native.agent(ctx), config, opened.maintenance, this.database,
       (id, allowDeleting) => this.session(id, allowDeleting),
       async id => {
         const opening = this.sessions.get(id);
@@ -211,7 +212,11 @@ class PikoRuntime {
       harness.resume();
       await this.assistants.recoverDeletions();
       this.tasks.start();
-      const activeAssistants = await harness.commit(async tx => (await tx.doc(AssistantDefinitions)).items.filter(item => !item.deleting).map(item => item.conversationId as ConversationId), ctx);
+      const activeAssistants = await harness.commit(async tx =>
+        (await tx.doc(AssistantDefinitions)).items
+          .filter(item => !item.deleting && item.conversationId !== Number(ROOT_CONVERSATION_ID))
+          .map(item => item.conversationId as ConversationId),
+      ctx);
       for (const id of activeAssistants) {
         try { await this.session(id); }
         catch (error) { if (!(error instanceof AssistantError && (error.status === 404 || error.status === 409))) throw error; }
@@ -227,14 +232,17 @@ class PikoRuntime {
 
   async session(id = ROOT_CONVERSATION_ID, allowDeleting = false): Promise<DurableChatSession> {
     if (this.closing) throw new Error("Piko is shutting down.");
-    const assistant = id === ROOT_CONVERSATION_ID ? undefined :
-      await this.harness.commit(async tx => {
-        const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === id);
-        if (assistant) {
-          if (assistant.deleting && !allowDeleting) throw new AssistantError("Assistant is being deleted.", 409);
-        } else await requireSideChat(tx, String(id));
-        return assistant ? { id: assistant.id, deleting: assistant.deleting === true } : undefined;
-      }, ctx);
+    const assistant = await this.harness.commit(async tx => {
+      const assistant = (await tx.doc(AssistantDefinitions)).items.find(item => item.conversationId === id);
+      if (assistant) {
+        if (assistant.deleting && !allowDeleting) throw new AssistantError("Assistant is being deleted.", 409);
+      } else if (id === ROOT_CONVERSATION_ID) {
+        throw new AssistantError("Main assistant is missing from directory.");
+      } else {
+        await requireSideChat(tx, String(id));
+      }
+      return assistant ? { id: assistant.id, deleting: assistant.deleting === true } : undefined;
+    }, ctx);
     let opening = this.sessions.get(id);
     if (!opening) {
       opening = (async () => {
@@ -263,7 +271,7 @@ class PikoRuntime {
         );
         try {
           await value.init();
-          if (id === ROOT_CONVERSATION_ID || assistant && !assistant.deleting) {
+          if (assistant && !assistant.deleting) {
             const memory = new MemoryCurationService(this.harness, this.memoryTask, () => value.bindings, undefined, id);
             value.attachMemory(memory);
             this.memorySessions.set(id, value);
@@ -295,7 +303,7 @@ class PikoRuntime {
   }
   async receivePeerMessage(message: RemoteMessage) {
     let target: DurableChatSession;
-    try { target = message.to === "piko" ? await this.session() : await this.assistantSession(message.to); }
+    try { target = await this.assistantSession(message.to); }
     catch (error) { if (error instanceof AssistantError) throw new PeerMessageRejected("Assistant not found."); throw error; }
     const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
     try {
@@ -316,6 +324,9 @@ class PikoRuntime {
   async assistantSubagents(id: string) {
     const owner = await this.harness.commit(async tx => (await requireAssistant(tx, id)).conversationId, ctx);
     return this.subagentsService(String(owner));
+  }
+  async requireActiveAssistant(id: string): Promise<void> {
+    await this.harness.commit(tx => requireAssistant(tx, id, false), ctx);
   }
   tasksService() {
     return this.tasks;
@@ -340,31 +351,28 @@ class PikoRuntime {
     }, ctx);
     return assistantModelSettings(this.config, preferences);
   }
+  async updateAssistant(id: string, draft: unknown, token?: string, modelPreferences?: unknown) {
+    const { detail, modelChanged } = await this.assistants.updateRecord(id, draft, token, modelPreferences);
+    if (modelPreferences !== undefined) await this.syncAssistantModel(id, modelChanged);
+    return detail;
+  }
   async saveAssistantModelSettings(id: string, input: unknown) {
     const patch = readAssistantModelPatch(input);
-    if (patch.model) {
-      const { provider, model } = patch.model;
-      const available = await this.config.models.getAvailable(provider);
-      if (!available.some(item => item.id === model)) throw new AssistantError("The selected model is unavailable.", 422);
-    }
-    await this.harness.commit(async tx => {
+    await validateAssistantModelPatch(patch, this.config);
+    const changed = await this.harness.commit(async tx => {
       const item = await requireAssistant(tx, id);
-      if (patch.model === null) delete item.model;
-      else if (patch.model) item.model = patch.model;
-      if (patch.thinking === null) delete item.thinking;
-      else if (patch.thinking !== undefined) item.thinking = patch.thinking;
-      if (item.thinking !== undefined && (patch.model !== undefined || patch.thinking !== undefined)) {
-        const identity = item.model ?? this.config.main;
-        const model = identity && this.config.models.getModel(identity.provider, identity.model);
-        if (model) item.thinking = compatibleThinking(getSupportedThinkingLevels(model), item.thinking);
-      }
+      return applyAssistantModelPatch(item, patch, this.config);
     }, ctx);
+    return this.syncAssistantModel(id, changed);
+  }
+  private async syncAssistantModel(id: string, changed: boolean) {
     const result = await this.assistantModelSettings(id);
     const session = await this.assistantSession(id);
     // A busy conversation keeps its current model. Fresh admissions resolve settings again.
     if (!session.isStreaming && result.effective) await session.syncConfiguredModel().catch(error => {
       if (!(error instanceof RuntimeBusyError) && !(error instanceof ModelConfigurationError)) throw error;
     });
+    if (changed) this.events.publish({ type: "models-changed" });
     return result;
   }
   private async validateSettingsSelection(selection: ModelSelection | null) {
@@ -391,7 +399,7 @@ class PikoRuntime {
     const draft: SaveModelSettings = { ...request, mainModel, backgroundModel, backgroundThinking };
     const previous = await this.settingsStore.snapshot();
     const mainChanged = JSON.stringify(previous.mainModel) !== JSON.stringify(draft.mainModel);
-    await this.settingsStore.save(draft, async candidate => {
+    const { changed } = await this.settingsStore.save(draft, async candidate => {
       await this.validateSettingsSelection(candidate.mainModel);
       await this.validateSettingsSelection(candidate.backgroundModel);
       if (!candidate.backgroundModel && candidate.mainModel && candidate.backgroundThinking)
@@ -407,11 +415,11 @@ class PikoRuntime {
       model: draft.backgroundModel.model,
       thinking: draft.backgroundModel.thinking ?? "off",
     } satisfies ModelProfile : undefined;
-    this.applicationSettings.agent.profiles.main = main;
+    this.applicationSettings.agent.profiles.default = main;
     this.applicationSettings.agent.profiles.background = backgroundOverride;
     this.applicationSettings.agent.profiles.backgroundThinking = backgroundOverride
       ? undefined : draft.backgroundThinking ?? undefined;
-    this.config.main = main;
+    this.config.defaultModel = main;
     this.config.background = backgroundOverride ?? (main ? {
       ...main,
       thinking: draft.backgroundThinking ?? main.thinking,
@@ -429,26 +437,11 @@ class PikoRuntime {
         }
       }
     }
+    if (changed) this.events.publish({ type: "models-changed" });
     return {
       snapshot: await this.settings(),
       pendingConversations: mainChanged ? pendingConversations : 0,
     };
-  }
-  async configureMain(selection: RuntimeSelection) {
-    const current = this.config.main;
-    const requested = "provider" in selection
-      ? selection
-      : current && { provider: current.provider, model: current.model, thinking: selection.thinking };
-    if (!requested) throw new SettingsValidationError("尚未选择默认模型，请从设置中选择模型后再调整思考强度。");
-    const model = await requireAvailableModel(this.config.models, requested);
-    const thinking = requested.thinking ?? current?.thinking ?? "off";
-    const snapshot = await this.settingsStore.snapshot();
-    await this.saveModelSettings({
-      baseRevision: snapshot.revision,
-      mainModel: { provider: model.provider, model: model.id, thinking },
-      backgroundModel: snapshot.backgroundModel,
-      backgroundThinking: snapshot.backgroundThinking,
-    });
   }
   close(): Promise<void> {
     if (this.closed) return this.closed;
@@ -481,6 +474,7 @@ export function createPiRuntime(
   paths: WorkspacePaths,
   options: { models?: Models; peerMessaging?: PeerConfig } = {},
 ): AppRuntime {
+  const memoryStore = new WorkspaceMemoryStore(paths.workspace);
   let opening: Promise<PikoRuntime> | undefined;
   let closing: Promise<void> | undefined;
   async function get() {
@@ -513,7 +507,7 @@ export function createPiRuntime(
       list: async () => (await get()).assistants.list(),
       detail: async id => (await get()).assistants.detail(id),
       create: async (requestId, draft) => (await get()).assistants.create(requestId, draft),
-      update: async (id, draft, token) => (await get()).assistants.update(id, draft, token),
+      update: async (id, draft, token, modelPreferences) => (await get()).updateAssistant(id, draft, token, modelPreferences),
       telegramBindings: async () => (await get()).assistants.telegramBindings(),
       remove: async id => (await get()).assistants.remove(id),
       session: async id => (await get()).assistantSession(id),
@@ -534,9 +528,26 @@ export function createPiRuntime(
     isModelReady: async () => (await session()).modelReady(),
     settings: async () => (await get()).settings(),
     saveModelSettings: async draft => (await get()).saveModelSettings(draft),
+    memory: {
+      readAbout: () => memoryStore.readAbout(),
+      writeAbout: write => memoryStore.writeAbout(write),
+      readRules: () => memoryStore.readRules(),
+      writeRules: write => memoryStore.writeRules(write),
+      readAssistantMemory: async id => {
+        await (await get()).requireActiveAssistant(id);
+        return memoryStore.readAssistantMemory(id);
+      },
+      writeAssistantMemory: async (id, write) => {
+        await (await get()).requireActiveAssistant(id);
+        return memoryStore.writeAssistantMemory(id, write);
+      },
+      readAssistantDays: async (id, before) => {
+        await (await get()).requireActiveAssistant(id);
+        return memoryStore.readAssistantDays(id, before);
+      },
+    },
     createSession: session,
     describe: async (id) => (await session(id)).describe(),
-    configure: async selection => (await get()).configureMain(selection),
     compact: async (id) => (await session(id)).compact(),
     stop: async (commandId, id) => (await session(id)).abort(commandId),
     dispose: () =>

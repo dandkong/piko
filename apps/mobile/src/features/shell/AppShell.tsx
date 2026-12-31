@@ -1,4 +1,4 @@
-import { MAIN_ASSISTANT, type AssistantAvatarId } from "../../../../../shared/assistants";
+import type { AssistantAvatarId } from "../../../../../shared/assistants";
 import { AssistantAvatar } from "./AssistantAvatar";
 import { Menu } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewStyle,
   useWindowDimensions,
 } from "react-native";
 
@@ -24,6 +25,7 @@ import {
   HEADER_FADE_TAIL,
 } from "../../components/EdgeFade";
 import { IconButton } from "../../components/IconButton";
+import { TactilePressable } from "../../components/TactilePressable";
 import { FeedbackToast, type FeedbackToastMessage } from "../../components/FeedbackToast";
 import { useDrawerTransition } from "./useDrawerTransition";
 
@@ -48,6 +50,7 @@ export function AppShell({
   wide,
   status,
   identity,
+  onPressAvatar,
   toastMessage,
   footerHeight,
   onHeaderHeightChange,
@@ -64,6 +67,7 @@ export function AppShell({
   wide: boolean;
   status: string;
   identity?: { name: string; avatarId?: AssistantAvatarId };
+  onPressAvatar?: () => void;
   toastMessage?: FeedbackToastMessage;
   footerHeight: number;
   onHeaderHeightChange: (height: number) => void;
@@ -116,6 +120,7 @@ export function AppShell({
                 topInset={insets.top}
                 status={status}
                 identity={identity}
+                onPressAvatar={onPressAvatar}
                 onNameHeightChange={setNameHeight}
                 menuOpen={!!menuOpen}
                 onOpenMenu={desktop ? undefined : onOpenMenu}
@@ -160,6 +165,7 @@ function AgentHeader({
   topInset,
   status,
   identity,
+  onPressAvatar,
   menuOpen,
   onOpenMenu,
   onNameHeightChange,
@@ -168,6 +174,7 @@ function AgentHeader({
   topInset: number;
   status: string;
   identity?: { name: string; avatarId?: AssistantAvatarId };
+  onPressAvatar?: () => void;
   menuOpen: boolean;
   onOpenMenu?: () => void;
   onNameHeightChange: (height: number) => void;
@@ -176,6 +183,10 @@ function AgentHeader({
   const { colors } = useTheme();
   const { t } = useTranslation();
   const styles = useStyles();
+  const [avatarHovered, setAvatarHovered] = useState(false);
+  const hoverRingStyle = Platform.OS === "web" && avatarHovered
+    ? ({ boxShadow: `0 0 0 2px ${colors.canvas}, 0 0 0 3.5px ${colors.lineStrong}` } as unknown as ViewStyle)
+    : undefined;
   return (
     <View
       testID="chat-header-overlay"
@@ -193,24 +204,47 @@ function AgentHeader({
           <Menu size={20} strokeWidth={1.8} color={colors.text} />
         </IconButton>
       )}
-      <View pointerEvents="none" style={styles.identity}>
-        <AssistantAvatar avatarId={(identity ?? MAIN_ASSISTANT).avatarId} size={identityLayout.mascotSize} />
-        <View style={styles.identitySlot}>
-          <View testID="chat-identity-capsule" style={styles.identityCapsule}>
-            <Text testID="chat-identity-name" numberOfLines={1} style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>{(identity ?? MAIN_ASSISTANT).name}</Text>
-            {!!status && <Text
-              testID="chat-activity-status"
-              numberOfLines={1}
-              accessibilityLiveRegion="polite"
-              style={styles.status}
+      {identity ? (
+        <View pointerEvents="box-none" style={styles.identity}>
+          {onPressAvatar ? (
+            <TactilePressable
+              accessibilityRole="button"
+              accessibilityLabel={t("assistant.openProfile", { name: identity.name })}
+              onPress={onPressAvatar}
+              variant="plain"
+              stateFill={false}
+              scaleTo={0.94}
+              faceStyle={styles.avatarFace}
+              testID="chat-identity-avatar"
             >
-              {status}
-            </Text>}
+              <View
+                onPointerEnter={() => setAvatarHovered(true)}
+                onPointerLeave={() => setAvatarHovered(false)}
+                style={[styles.avatarRing, hoverRingStyle]}
+              >
+                <AssistantAvatar avatarId={identity.avatarId} size={identityLayout.mascotSize} />
+              </View>
+            </TactilePressable>
+          ) : (
+            <AssistantAvatar avatarId={identity.avatarId} size={identityLayout.mascotSize} />
+          )}
+          <View pointerEvents="none" style={styles.identitySlot}>
+            <View testID="chat-identity-capsule" style={styles.identityCapsule}>
+              <Text testID="chat-identity-name" numberOfLines={1} style={styles.name} onLayout={({ nativeEvent }) => onNameHeightChange(nativeEvent.layout.height)}>{identity.name}</Text>
+              {!!status && <Text
+                testID="chat-activity-status"
+                numberOfLines={1}
+                accessibilityLiveRegion="polite"
+                style={styles.status}
+              >
+                {status}
+              </Text>}
+            </View>
+            {/* Reserve the extra line outside the pill so the idle pill stays compact. */}
+            {!status && <Text aria-hidden numberOfLines={1} style={styles.status}>{"\u00a0"}</Text>}
           </View>
-          {/* Reserve the extra line outside the pill so the idle pill stays compact. */}
-          {!status && <Text aria-hidden numberOfLines={1} style={styles.status}>{"\u00a0"}</Text>}
         </View>
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -289,6 +323,12 @@ function createStyles(colors: ThemeColors) {
     width: "70%",
     gap: identityLayout.gap,
     paddingTop: identityLayout.paddingTop,
+  },
+  avatarFace: {
+    borderRadius: identityLayout.mascotSize / 2,
+  },
+  avatarRing: {
+    borderRadius: identityLayout.mascotSize / 2,
   },
   identitySlot: {
     alignItems: "center",

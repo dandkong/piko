@@ -24,6 +24,7 @@ import { motion, radii, useTheme, useThemeStyles, webLayout, type ThemeColors, t
 export function FloatingPanel({
   open,
   title,
+  leading,
   onClose,
   closeLabel,
   children,
@@ -37,6 +38,7 @@ export function FloatingPanel({
 }: {
   open: boolean;
   title?: string;
+  leading?: ReactNode;
   onClose: () => void;
   closeLabel: string;
   children?: ReactNode;
@@ -108,6 +110,7 @@ export function FloatingPanel({
       >
         {overlay ? <View style={styles.panelOverlay}>{overlay}</View> : <>
           <View style={[styles.header, !title && styles.untitledHeader]}>
+            {leading}
             {title ? <Text numberOfLines={1} style={styles.title}>{title}</Text> : null}
             <View style={styles.headerActions}>
               <IconButton label={closeLabel} onPress={onClose}>

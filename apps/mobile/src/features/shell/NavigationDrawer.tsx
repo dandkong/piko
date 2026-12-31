@@ -13,7 +13,10 @@ import { useTranslation } from "../../i18n";
 import { navigation, type AppTab } from "../../navigation";
 import { drawerLayout, radii, useTheme, useThemeStyles, type ThemeColors, type ThemeStateColors, webLayout } from "../../theme";
 import { IconButton } from "../../components/IconButton";
+import { ErrorNotice } from "../../components/ErrorNotice";
 import { TactilePressable } from "../../components/TactilePressable";
+import { DEFAULT_ASSISTANT_AVATAR, MAIN_ASSISTANT } from "../../../../../shared/assistants";
+import { AssistantNavRow } from "./ConversationNavRow";
 import { SideChatList, type SideChatActions } from "./SideChatList";
 import { AssistantList, type AssistantActions } from "./Assistants";
 
@@ -72,9 +75,11 @@ function NavigationPanel({
   ...sideChatActions
 }: NavigationPanelProps & { width: number; modal?: boolean; docked?: boolean }) {
   const { colors } = useTheme();
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const styles = useThemeStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const { mainAssistant, mainUnread, assistantError, onRefreshAssistants } = sideChatActions;
+  const mainActive = activeTab === "Chat" && !sideChatActions.activeSideChatId && !sideChatActions.activeAssistantId;
   return (
     <View
       accessibilityViewIsModal={modal}
@@ -87,11 +92,36 @@ function NavigationPanel({
         style={styles.scroll}
         testID={docked ? "desktop-sidebar-scroll" : undefined}
       >
+        {mainAssistant ? (
+          <AssistantNavRow
+            title={mainAssistant.name}
+            avatarId={mainAssistant.avatarId ?? DEFAULT_ASSISTANT_AVATAR}
+            primary
+            selected={mainActive}
+            busy={mainAssistant.busy}
+            unread={mainUnread}
+            statusTestID="main-assistant"
+            label={t("assistant.openChat", { name: mainAssistant.name })}
+            avatarLabel={t("assistant.openProfile", { name: mainAssistant.name })}
+            onPress={event => onSelectTab("Chat", event)}
+            onAvatarPress={() => sideChatActions.onEditAssistant(MAIN_ASSISTANT.id)}
+            testID="drawer-tab-Chat"
+            avatarTestID="main-assistant-avatar"
+          />
+        ) : assistantError ? (
+          <ErrorNotice
+            message={assistantError}
+            actionLabel={language === "zh-CN" ? "重新加载" : "Reload"}
+            onAction={onRefreshAssistants}
+            testID="main-assistant-error"
+          />
+        ) : null}
+
+        {(mainAssistant || assistantError) ? <View style={styles.firstDivider} /> : null}
+
         <View style={styles.tabList}>
-          {navigation.map(({ label, title, icon: Icon, hint }) => {
-            const active =
-              label === activeTab &&
-              !(label === "Chat" && (sideChatActions.activeSideChatId || sideChatActions.activeAssistantId));
+          {navigation.filter(item => item.label !== "Chat").map(({ label, title, icon: Icon, hint }) => {
+            const active = label === activeTab;
             return (
               <TactilePressable
                 key={label}
@@ -197,6 +227,12 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
   },
   tabLabelActive: {
     fontWeight: "600",
+  },
+  firstDivider: {
+    height: 1,
+    marginHorizontal: 10,
+    marginVertical: 12,
+    backgroundColor: colors.line,
   },
   divider: {
     height: 1,

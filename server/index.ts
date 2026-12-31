@@ -8,7 +8,6 @@ import { initializeWorkspace } from "./workspace";
 import { acquireBackendLock } from "./domain/backend-lock";
 import { clearRuntimeTemp } from "./runtime/startup-files";
 import { AssistantTelegramBots } from "./channels/telegram/assistant-bots";
-import { TelegramBot } from "./channels/telegram/bot";
 import { join, resolve } from "node:path";
 import { createWebHandler } from "./web";
 import { AttachmentStore } from "./attachments/store";
@@ -78,7 +77,14 @@ try {
   logError("runtime.start_failed");
   throw error;
 }
-const assistantBots = new AssistantTelegramBots(piko.channels.telegram, chats, runtime, attachments, requestExit);
+const assistantBots = new AssistantTelegramBots(
+  piko.channels.telegram,
+  chats,
+  runtime,
+  attachments,
+  requestExit,
+  piko.paths.home,
+);
 const server = Bun.serve({
   development: false,
   hostname: config.hostname,
@@ -88,20 +94,18 @@ const server = Bun.serve({
   fetch: createApp({ config, runtime, conversations, chats, attachments, artifacts, web, auth, assistantBots, peerMessaging: piko.peerMessaging }),
 });
 
-let telegram: TelegramBot | undefined;
-
 logInfo("server.started", {
   host: server.hostname,
   port: server.port,
   webEnabled: !!web,
-  telegramEnabled: piko.channels.telegram.enabled,
+  telegramEnabled: !!piko.channels.telegram.userId,
   runtime: "pi-durable",
 });
 
 let stopping = false;
 async function shutdown(
   failed = false,
-  reason: "signal" | "telegram_failure" | "exit_command" = "signal",
+  reason: "signal" | "exit_command" = "signal",
 ) {
   if (stopping) return;
   stopping = true;
@@ -109,10 +113,8 @@ async function shutdown(
   server.stop(true);
   // Keep cleanup ordered, but attempt every resource even when an earlier one fails.
   const resources: [string, () => Promise<void> | void | undefined][] = [
-    ["telegram_input", () => telegram?.stopInput()],
     ["assistant_telegram", () => assistantBots.close()],
     ["conversation_stores", () => chats.close()],
-    ["telegram", () => telegram?.close()],
     ["runtime", () => runtime.dispose()],
     ["backend_lock", () => releaseLock()],
   ];
@@ -137,25 +139,5 @@ process.on("SIGINT", () => {
 process.on("SIGTERM", () => {
   void shutdown(false, "signal");
 });
-// Fatal Telegram failures exit cleanly with a failure code so the service manager can restart.
-if (piko.channels.telegram.enabled) {
-  try {
-    telegram = new TelegramBot(
-      piko.channels.telegram,
-      chats,
-      runtime,
-      attachments,
-      requestExit,
-      undefined,
-      () => {
-        void shutdown(true, "telegram_failure");
-      },
-    );
-  } catch {
-    logError("telegram.initialization.failed");
-    void shutdown(true, "telegram_failure");
-  }
-}
 // Startup is independent of HTTP readiness and is observed even if shutdown races it.
-void telegram?.start();
 void assistantBots.start().catch(() => logWarn("telegram.assistant.start_failed"));

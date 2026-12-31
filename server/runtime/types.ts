@@ -1,9 +1,10 @@
+import type { DailyPage, MemoryDocument, MemoryWrite } from "../../shared/memory";
 import type { StoredAttachment } from "../attachments/store";
 import type { SideChat } from "../../shared/side-chats";
 import type { AssistantDraft, AssistantListItem, AssistantDetail } from "../../shared/assistants";
 import type { ModelSettingsSnapshot, SaveModelSettings, SaveModelSettingsResult } from "../../shared/settings";
 import type { AssistantMessageSender, ChatSendMode, ConversationResponse, ConversationActivity, HistoryPage, MessageEvent, SubmissionReceipt } from "../../shared/chat";
-import type { CompactionEvent, CompactionResult, RuntimeDescription, RuntimeSelection } from "../../shared/runtime";
+import type { CompactionEvent, CompactionResult, RuntimeDescription } from "../../shared/runtime";
 import type { TaskExecutionDetail, AssistantTask, AssistantTaskCommand, AssistantTaskDetail, AssistantTaskReceipt } from "../../shared/tasks";
 /** Runtime facts. Transport snapshots and channel-specific rendering instructions do not belong here. */
 export type SessionEvent =
@@ -63,7 +64,6 @@ export interface ConversationRuntime {
   createSession(conversationId?: string): Promise<ChatSession>;
   isModelReady(): Promise<boolean>;
   describe(conversationId?: string): Promise<RuntimeDescription>;
-  configure(selection: RuntimeSelection): Promise<void>;
   compact(conversationId?: string): Promise<CompactionResult>;
   stop(commandId?: string, conversationId?: string): Promise<boolean>;
 }
@@ -75,6 +75,15 @@ export interface WorkspaceRuntimeAccess {
 export interface SettingsRuntime {
   settings(): Promise<ModelSettingsSnapshot>;
   saveModelSettings(draft: SaveModelSettings): Promise<SaveModelSettingsResult>;
+}
+export interface MemoryRuntime {
+  readAbout(): Promise<MemoryDocument>;
+  writeAbout(write: MemoryWrite): Promise<MemoryDocument>;
+  readRules(): Promise<MemoryDocument>;
+  writeRules(write: MemoryWrite): Promise<MemoryDocument>;
+  readAssistantMemory(id: string): Promise<MemoryDocument>;
+  writeAssistantMemory(id: string, write: MemoryWrite): Promise<MemoryDocument>;
+  readAssistantDays(id: string, before?: string): Promise<DailyPage>;
 }
 export interface SideChatsRuntime {
   sideChats: {
@@ -90,7 +99,7 @@ export interface AssistantsRuntime {
     list(): Promise<AssistantListItem[]>;
     detail(id: string): Promise<AssistantDetail>;
     create(requestId: string, draft: AssistantDraft): Promise<AssistantDetail>;
-    update(id: string, draft: AssistantDraft, telegramBotToken?: string): Promise<AssistantDetail>;
+    update(id: string, draft: AssistantDraft, telegramBotToken?: string, modelPreferences?: unknown): Promise<AssistantDetail>;
     telegramBindings(): Promise<{ id: string; token: string }[]>;
     remove(id: string): Promise<void>;
     session(id: string): Promise<ChatSession>;
@@ -104,6 +113,7 @@ export interface AssistantsRuntime {
 /** The application composition root owns one runtime and its lifecycle. */
 export interface AppRuntime extends ConversationRuntime, TasksRuntimeAccess,
   WorkspaceRuntimeAccess, SettingsRuntime, SideChatsRuntime, AssistantsRuntime {
+  memory: MemoryRuntime;
   peerMessaging: import("../channels/peers/channel").PeerRuntime;
   appEvents(): Promise<import("../app-events/hub").AppEventSource>;
   dispose(): Promise<void>;

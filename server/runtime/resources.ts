@@ -5,6 +5,7 @@ import { isWithin, readGuidance, type WorkspacePaths } from "../workspace";
 import { AgentResources, NO_AGENT_RESOURCES, workspaceAgentResources, type AgentResourcePolicy } from "./agents/resources";
 import type { WorkspaceSkillDetail } from "./types";
 import { logWarn } from "../logging";
+import { MAIN_ASSISTANT } from "../../shared/assistants";
 import { AssistantDefinitions } from "./assistants";
 import { SIDE_CHAT_ROLE, SideChatDoc } from "./side-chats";
 
@@ -206,12 +207,15 @@ export function createWorkspaceResources(paths: WorkspacePaths) {
 Time zone: ${timeZone}`;
       }),
       section("role", async (input, context) => {
-        if (input.conversationId === ROOT_CONVERSATION_ID)
-          return readGuidance(join(paths.resources, "prompts"), "core.md").trim();
         const directory = await input.read.snapshot(AssistantDefinitions, context);
         const assistant = directory?.items.find(item => item.conversationId === input.conversationId && !item.deleting);
+        if (input.conversationId === ROOT_CONVERSATION_ID) {
+          const name = assistant?.name ?? MAIN_ASSISTANT.name;
+          const core = readGuidance(join(paths.resources, "prompts"), "core.md").trim();
+          return core.replaceAll("{{name}}", () => escape(JSON.stringify(name)));
+        }
         if (assistant)
-          return `You are the Piko assistant named ${escape(JSON.stringify(assistant.name))}. Users can speak with you directly; Piko may also send delegated work to this conversation.`;
+          return `You are the Piko assistant named ${escape(JSON.stringify(assistant.name))}. Users can speak with you directly; the main assistant may also send delegated work to this conversation.`;
         const side = await input.read.snapshot(SideChatDoc, input.conversationId, context);
         return side?.createdAt ? SIDE_CHAT_ROLE : undefined;
       }),

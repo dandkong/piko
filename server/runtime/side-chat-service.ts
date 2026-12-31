@@ -11,6 +11,7 @@ import {
   type SideChat,
 } from "../../shared/side-chats";
 import type { HistoryPage } from "../../shared/chat";
+import type { ModelProfile } from "../config/schema";
 import { sideChatScope } from "./background";
 import { setAgentResources, workspaceAgentResources } from "./agents/resources";
 import type { StorageMaintenance } from "./storage-maintenance";
@@ -47,6 +48,7 @@ export class SideChats {
     }>,
     private readonly forget: (id: ConversationId) => Promise<void>,
     private readonly rootAgent: () => Promise<Agent>,
+    private readonly globalMain: () => ModelProfile | undefined,
   ) {}
   async list() {
     return this.harness.commit(async tx => {
@@ -65,6 +67,7 @@ export class SideChats {
   }
   async create(requestId: string): Promise<SideChat> {
     const rootAgent = await this.rootAgent();
+    const globalMain = this.globalMain();
     const created = await this.harness.commit(async (tx) => {
       const request = await tx.doc(SideChatCreates, requestId, null);
       const existing = request.conversationId;
@@ -77,8 +80,9 @@ export class SideChats {
       });
       await configure(tx, created.id, {
         cwd: this.workspace,
-        model: rootAgent.model,
-        thinkingLevel: rootAgent.thinkingLevel,
+        ...(globalMain
+          ? { model: { provider: globalMain.provider, modelId: globalMain.model }, thinkingLevel: globalMain.thinking ?? "off" }
+          : { model: null, thinkingLevel: "off" }),
         ...sideChatScope(rootAgent),
         instructions: null,
       });

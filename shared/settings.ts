@@ -1,11 +1,11 @@
 import type { ModelSelection, RuntimeDescription, ThinkingLevel } from "./runtime";
 
-/** A null background selection means it inherits main's model identity. */
+/** mainModel is the workspace default, not the root assistant’s private selection. */
 export type ModelSettingsSnapshot = {
   revision: string;
   mainModel: ModelSelection | null;
   backgroundModel: ModelSelection | null;
-  /** Null means the background model also inherits main's thinking strength. */
+  /** Null means the background model also inherits the default thinking strength. */
   backgroundThinking: ThinkingLevel | null;
   currentModel: ModelSelection | null;
   availableModels: RuntimeDescription["models"];
@@ -14,9 +14,9 @@ export type ModelSettingsSnapshot = {
 export type SaveModelSettings = {
   baseRevision: string;
   mainModel: ModelSelection | null;
-  /** Null means follow main, not a one-time copy. */
+  /** Null means follow the workspace default, not a one-time copy. */
   backgroundModel: ModelSelection | null;
-  /** Can override thinking while continuing to follow main's model. */
+  /** Can override thinking while continuing to follow the default model. */
   backgroundThinking: ThinkingLevel | null;
 };
 
