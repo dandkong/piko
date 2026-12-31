@@ -4,7 +4,7 @@ Web、API/SSE 与可选 Telegram 由同一 Bun 进程提供；运行账号需要
 
 ## 构建与运行
 
-在源码根目录执行：
+已有安装需先停服，安装新版依赖后、启动前执行[一次性迁移](storage.md#主助手配置与升级)。新安装在源码根目录执行：
 
 ```bash
 bun install --frozen-lockfile
@@ -17,7 +17,7 @@ PIKO_HOME=/home/your-user/.piko bun run start
 
 ## Web 与 API 地址
 
-生产 Web 默认同源访问 API，反向代理应保留原始 `Host`，无需配置公网域名。开发 Web 可在构建前使用 `EXPO_PUBLIC_PIKO_API_URL` 指定后端，并在后端配置允许的开发 Origin。原生客户端在登录页设置服务器地址。Web 支持添加到主屏幕，但没有离线 Service Worker。普通 PWA 图标和 Apple Touch Icon 使用透明底 PNG；Android 的自适应裁切图标保留实底。安装后的图标是否显示透明背景由浏览器和系统决定，已安装的图标也可能继续使用旧资源。
+生产 Web 默认同源访问 API，反向代理应保留原始 `Host`，无需配置公网域名。开发 Web 可在构建前使用 `EXPO_PUBLIC_PIKO_API_URL` 指定后端，并在后端配置允许的开发 Origin。原生客户端在登录页设置服务器地址。Web 支持添加到主屏幕，但没有离线 Service Worker。[产品图标](../../brand/README.md)使用蓝色猫头鹰头部。Favicon 与普通 PWA 图标透明；Apple Touch Icon 与 maskable 图标为米色实底，Android 自适应图标在米色背景上叠加透明前景。系统可能缓存旧图标。
 
 ## 网络访问与安全边界
 

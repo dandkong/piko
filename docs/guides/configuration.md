@@ -2,15 +2,19 @@
 
 English | [中文](configuration.zh-CN.md)
 
-Piko initializes `~/.piko/config/` on first launch. `PIKO_HOME` selects another absolute data directory; set it before starting the backend. Never commit credentials or expose them to the client.
+Piko uses `~/.piko` by default. To change it, set `PIKO_HOME` to an absolute path in the process environment before startup. The following files belong in its `config/` directory. Never commit credentials or bundle them with the client.
 
 - `piko.json`: application behavior and model role selection.
 - `mcp.json`: optional MCP servers; see the [MCP reference](../features/mcp.md) (Chinese).
 - `models.json`: model catalog, custom providers and optional model API keys.
 - `auth.json`: model credentials; takes precedence over model keys in `models.json`.
-- `.env`: required access key and optional backend deployment settings and tool/channel credentials. Keep it private (`chmod 600`).
+- `.env`: required access key and optional backend deployment settings and tool credentials. Keep it private (`chmod 600`).
 
-Set a long random `PIKO_ACCESS_KEY` in `.env` before starting; the Web and native app use it to sign in. Changing the key and restarting invalidates existing sessions.
+## Before the first launch
+
+On the backend machine, create `~/.piko/config/` (or `PIKO_HOME/config/` if customized). In a private `.env` file there, set `PIKO_ACCESS_KEY=YOUR_RANDOM_VALUE`. Replace the placeholder with a long random value. This is the sign-in key for the web and native apps, not a model API key. Changing it and restarting invalidates existing sessions. For local-only access, add `PIKO_HOST=127.0.0.1` on a separate line.
+
+The backend checks the access key before initializing missing `piko.json`, `models.json` and `mcp.json` files. It does not create `.env` or supply model credentials.
 
 For a built-in model, add its credential to `auth.json`, for example:
 
@@ -20,21 +24,21 @@ For a built-in model, add its credential to `auth.json`, for example:
 }
 ```
 
-Choose a configured model in the app's settings or Telegram `/models`. Piko does not read model credentials from environment variables.
+Replace `YOUR_API_KEY` with your provider key. After starting Piko, sign in with the access key and choose **Settings → Default model**. In Telegram, `/models` changes only the assistant linked to that bot. If the list is empty, check the provider ID and credential in `auth.json` and restart the backend after changes. Piko does not read model credentials from environment variables.
 
 ## Application behavior and model roles
 
-`piko.json` has version `1` and uses a strict schema; unknown fields or incorrect types are rejected. The following example shows the main behavior fields. Replace model IDs and the Telegram user ID with your own values; the example leaves Telegram disabled.
+`piko.json` has version `1` and uses a strict schema; unknown fields or incorrect types are rejected. The following example shows the main behavior fields. Replace model IDs with your own values; the example leaves Telegram disabled.
 
 ```json
 {
   "version": 1,
   "agent": {
     "profiles": {
-      "main": { "provider": "deepseek", "model": "deepseek-flash", "thinking": "off" }
+      "default": { "provider": "deepseek", "model": "deepseek-flash", "thinking": "off" }
     }
   },
-  "channels": { "telegram": { "enabled": false, "userId": "YOUR_NUMERIC_USER_ID" } },
+  "channels": { "telegram": {} },
   "tools": {
     "web_search": { "enabled": true, "providers": ["brave", "exa", "tavily", "deepseek"] },
     "web_extract": { "enabled": true }
@@ -42,19 +46,19 @@ Choose a configured model in the app's settings or Telegram `/models`. Piko does
 }
 ```
 
-`agent.profiles.main` is shared by the main chat and all side chats. The optional `background` role defaults to following `main` dynamically; its thinking level can be overridden independently. Switching models does not change work already running. No model is chosen automatically if `main` is absent. The app edits these roles and thinking levels, not the provider catalog or credentials.
+`agent.profiles.default` is the workspace default. Side chats use it, as do assistants without an override and background work without a `background` profile. The main assistant and each additional assistant can override their own model and thinking level independently. Changes do not interrupt a running reply.
 
 The search provider order must be nonempty, contain no duplicates, and use known provider names. Search tries configured providers with credentials in order, falling back on upstream errors; an empty result is successful and does not trigger a fallback. Disabling a web tool removes it from the agent's tool set.
 
 ## Deployment environment
 
-Set `PIKO_HOME` in the process environment before startup; it is the absolute data directory and defaults to `~/.piko`. Other deployment settings and tool/channel credentials can be placed in the process environment or private `PIKO_HOME/config/.env`:
+Set `PIKO_HOME` in the process environment before startup; it is the absolute data directory and defaults to `~/.piko`. Other deployment settings and tool credentials can be placed in the process environment or private `PIKO_HOME/config/.env`:
 
 | Variable | Purpose |
 | --- | --- |
+| `PIKO_ACCESS_KEY` | Required single-user sign-in key. |
 | `PIKO_WORKSPACE` | Optional absolute workspace path; defaults to `PIKO_HOME/workspace`. |
-| `PIKO_HOST`, `PIKO_PORT` | Bind address and port; defaults are `127.0.0.1` and `8787`. |
-| `PIKO_TELEGRAM_BOT_TOKEN` | Bot credential, required when Telegram is enabled. |
+| `PIKO_HOST`, `PIKO_PORT` | Bind address and port; defaults are `0.0.0.0` and `8787`. |
 | `BRAVE_SEARCH_API_KEY`, `EXA_API_KEY`, `TAVILY_API_KEY`, `DEEPSEEK_API_KEY` | Search credentials; Exa and DeepSeek keys also enable their respective extraction providers. |
 | `FIRECRAWL_API_KEY` | Enables the Firecrawl extraction provider. |
 
@@ -87,7 +91,9 @@ Use the same provider ID in `auth.json`: `{ "custom": { "type": "api_key", "key"
 
 ## Optional Telegram
 
-Create a bot with BotFather and obtain your numeric Telegram user ID. In `piko.json`, set `channels.telegram.enabled` to `true` and `channels.telegram.userId` to your numeric ID as a string. Put `PIKO_TELEGRAM_BOT_TOKEN` in the private `config/.env` or process environment. A token alone does not enable Telegram. The bot uses the same main conversation as the app.
+Save your numeric Telegram user ID in **Settings → Telegram**. Create a bot with BotFather and turn off topics. Select an assistant’s avatar, link its token under **Telegram**, save the profile, then send `/start` to that bot in a private chat. Each assistant, including the main one, can have its own bot. The allowed user ID applies to all of them.
+
+Upgrading an existing installation? [Migrate the assistant directory](deployment.md#upgrading-an-existing-installation) before startup. Bot credentials are stored in the database, not in `piko.json`. Keep backups private.
 
 ## Optional web tools
 

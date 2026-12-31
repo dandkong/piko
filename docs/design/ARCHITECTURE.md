@@ -27,7 +27,7 @@ Telegram 私聊 → Bot API 适配器 ────┘
 
 - 工作区与源码分离，默认位于 `~/.piko/workspace`；配置、会话状态和附件默认位于 `~/.piko`。`PIKO_HOME` 和 `PIKO_WORKSPACE` 可指定位置。初始化只补缺失内容，不覆盖用户文件。
 - 工作区保存用户指导、记忆、技能和工作材料；内建资源随应用发布。资源范围显式指定，不自动继承个人 Pi CLI、祖先指导或用户代码扩展。详见[工作区](../features/workspace.md)。
-- `piko.json` 管应用和 Agent 行为，`mcp.json` 管 MCP Server，`models.json` 与 `auth.json` 管模型配置和凭据；部署参数、通道和工具凭据来自后端环境或私有 `.env`。具体字段与生效时机见[应用配置](../operations/configuration.md)。
+- `piko.json` 管应用和 Agent 行为，`mcp.json` 管 MCP Server，`models.json` 与 `auth.json` 管模型配置和凭据；部署参数、访问密钥和工具凭据来自后端环境或私有 `.env`。主助手和其他助手使用同一份 Durable 名录，Bot 绑定和模型偏好随各自的助手记录保存，主助手保留根会话和管理权限。具体字段与生效时机见[应用配置](../operations/configuration.md)。
 - Durable Extension 由 Piko 源码注册；MCP Server 通过 Piko 的客户端适配器接入，不作为工作区代码插件加载。工具权限和资源选择由运行时执行，不靠提示词实现。参见[MCP 工具](../features/mcp.md)。
 
 ## 安全边界

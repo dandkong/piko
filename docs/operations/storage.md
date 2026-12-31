@@ -12,6 +12,22 @@ Piko 使用 Durable 原生 SQLite 保存会话、消息、提交、任务和文�
 2. 备份整个 PIKO_HOME，以及单独指定的工作区；SQLite 目录连同 WAL/SHM 成套保存。
 3. 恢复时使用原工作区绝对路径。定期验证备份，并按敏感数据保护；应用内删除不会清除备份。
 
+## 主助手配置与升级
+
+新安装自动创建主助手记录，不运行迁移。已有安装（包括用过独立 `main` 字段的中间版本）需先停服，按上节备份整个数据目录与外置工作区，安装新版依赖后，在仓库根目录执行。使用旧后端的环境，将路径替换为实际绝对路径；已设置 `PIKO_HOME` 时可省略 `--home`。
+
+```bash
+bun run migrate:assistants --home /absolute/path/to/.piko
+bun run migrate:assistants --home /absolute/path/to/.piko --apply
+```
+
+第一条只在临时副本试迁移。确认计划后再执行第二条。脚本要求已有 `config/piko.json` 和 `state/durable/session.sqlite`，拒绝运行中的后端。若看到锁文件提示，请先核实旧进程已完全停止。脚本不会启动调度器、模型或 Telegram。
+
+- 在原 `piko.assistants.items` 名录加入唯一的 `piko`，沿用根会话、角色设定和已有助手偏好；不迁移聊天、任务、附件或记忆目录。全局模型配置由 `agent.profiles.main` 改名为 `agent.profiles.default`。
+- Telegram 全局只留 `userId`；旧版显式禁用的配置保持暂停。旧主 Bot 已启用且没有更新的显式绑定或解绑时，脚本从旧进程环境或私有 `.env` 读取 `PIKO_TELEGRAM_BOT_TOKEN` 并写入主助手记录；缺失或冲突会中止。脚本不修改 `.env`，验证后自行移除旧变量。数据库与备份含 Bot 凭据，必须保密。
+- 写入前会额外备份受影响的数据库文件和配置到 `PIKO_HOME/backup-before-assistants-*`，不替代完整备份。脚本先提交名录再原子替换配置；若中断，保持停服并重新检查、执行，已完成的记录不会重复添加。升级后检查主对话、任务、模型与 Bot 绑定。
+- 要回退，先停服并恢复升级前整套备份（含配置及旧环境）。不要直接用旧代码打开新版数据。
+
 ## 删除与隐私边界
 
 旁聊删除覆盖所属后台工作；助手删除覆盖其定义和聊天；保存任务删除覆盖历次执行及专属目录。主会话已收到的报告不随后台执行回收。旁聊删除不删除附件、工作区文件、产物、备份或供应商侧记录，也不回滚外部副作用。具体见[旁聊](../features/side-chats.md#永久删除边界)和[任务](../features/tasks.md#持久化与目录)。

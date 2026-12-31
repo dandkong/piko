@@ -24,7 +24,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [主会话](features/main-chat.md) | 聊天历史、交互、执行与恢复 |
-| [助手工作区](features/workspace.md) | 指导、记忆、技能与资源加载 |
+| [助手工作区](features/workspace.md) | 全局个性化、助手记忆编辑、每日记录阅读与资源加载 |
 | [会话事件与实时活动](features/conversation-events.md) | 运行时事实、SSE 契约、头像状态和 Telegram 有序呈现 |
 | [旁聊](features/side-chats.md) | 独立聊天、管理与删除边界 |
 | [助手](features/assistants.md) | 独立身份、长期对话与主聊委派 |

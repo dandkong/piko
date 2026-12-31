@@ -10,17 +10,26 @@ Piko 仍处于早期开发阶段。本指南只介绍从源码手动运行，不
 - 供助手文件和命令工具使用的 Shell。
 - 一个模型供应商及凭据，见[配置](configuration.zh-CN.md)。
 
-## Web 开发模式
+## 首次运行
 
-在仓库根目录运行：
+已有数据时，请先停服备份，安装新版依赖后、启动前[迁移助手名录](../operations/storage.md#主助手配置与升级)。
+
+两种 Web 模式都需要先[设置访问密钥和模型凭据](configuration.zh-CN.md#首次启动前)。未配置 `PIKO_ACCESS_KEY` 时后端拒绝启动。在仓库根目录安装两套依赖：
 
 ```bash
 bun install --frozen-lockfile
 bun install --cwd apps/mobile --frozen-lockfile
+```
+
+以下两种模式任选其一。
+
+## Web 开发模式
+
+```bash
 bun run dev:web
 ```
 
-Expo Web 默认地址是 `http://localhost:8081`，API 默认监听 `0.0.0.0:8787`。首次启动会在 `~/.piko` 补齐缺失的配置和工作区文件。发送消息前需要配置并选择模型。
+Expo Web 默认地址是 `http://localhost:8081`，API 默认监听 `0.0.0.0:8787`。用访问密钥登录后，在「设置 → 默认模型」中选择模型，即可开始对话。
 
 ## 源码构建后的 Web
 
