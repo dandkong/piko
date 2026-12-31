@@ -11,7 +11,7 @@
       "name": "Piko",
       "shortName": "Piko",
       "lang": "zh-CN",
-      "description": "Piko 个人助理",
+      "description": "Piko 是自托管的个人助理，支持在网页和 Telegram 中对话、安排任务并保存工作成果。",
       "startUrl": "/",
       "scope": "/",
       "display": "standalone",
@@ -31,7 +31,7 @@
       "package": "com.piko.assistant",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FCFCFC"
+        "backgroundColor": "#F1E1CF"
       }
     },
     "plugins": [

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Piko",
   "short_name": "Piko",
-  "description": "Piko 个人助理",
+  "description": "Piko 是自托管的个人助理，支持在网页和 Telegram 中对话、安排任务并保存工作成果。",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",
