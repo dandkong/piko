@@ -53,7 +53,7 @@ export function AssistantNavRow({
       surfaceVariant="compact"
       selected={selected}
       disabled={disabled}
-      style={[styles.assistantRow, primary && styles.primaryRow]}
+      style={styles.assistantRow}
     >
       <TactilePressable
         accessibilityRole="button"
@@ -64,7 +64,7 @@ export function AssistantNavRow({
         stateFill={false}
         scaleTo={0.94}
         style={styles.avatarHit}
-        faceStyle={[styles.avatarFace, primary && styles.primaryAvatarFace]}
+        faceStyle={styles.avatarFace}
         testID={avatarTestID}
       >
         <View
@@ -86,7 +86,7 @@ export function AssistantNavRow({
         stateFill={false}
         scaleTo={1}
         style={styles.titleHit}
-        faceStyle={[styles.assistantNameFace, primary && styles.primaryNameFace]}
+        faceStyle={styles.assistantNameFace}
         testID={testID}
       >
         <Text numberOfLines={1} style={[styles.titleText, primary && styles.primaryTitleText]}>{title}</Text>
@@ -148,16 +148,13 @@ const createStyles = (colors: ThemeColors, _stateColors: ThemeStateColors) => St
   titleHit: { flex: 1, minWidth: 0, alignSelf: "stretch" },
   titleRow: { flex: 1, alignSelf: "stretch", minHeight: 44, paddingLeft: 10, paddingRight: 2, flexDirection: "row", gap: 4, alignItems: "center", borderRadius: radii.control },
   assistantRow: { minHeight: 48, flexDirection: "row", alignItems: "stretch", gap: 0 },
-  primaryRow: { minHeight: 50 },
   avatarHit: { justifyContent: "center" },
   avatarFace: { minHeight: 48, paddingLeft: 10, paddingRight: 4, alignItems: "center", justifyContent: "center", borderRadius: radii.control },
-  primaryAvatarFace: { minHeight: 50 },
   avatarRing: { borderRadius: 16 },
   assistantNameFace: { flex: 1, alignSelf: "stretch", minHeight: 48, paddingLeft: 4, paddingRight: 12, flexDirection: "row", gap: 8, alignItems: "center", borderRadius: radii.control },
-  primaryNameFace: { minHeight: 50 },
   assistantStatusSlot: { width: 14, flexShrink: 0, alignItems: "center", justifyContent: "center" },
   titleText: { flex: 1, minWidth: 0, color: colors.text, fontSize: 15 },
-  primaryTitleText: { fontSize: 17, fontWeight: "600", letterSpacing: -0.2 },
+  primaryTitleText: { fontWeight: "600" },
   trailing: { flexDirection: "row", alignItems: "stretch" },
   statusSlot: { width: 14, flexShrink: 0, alignItems: "center", justifyContent: "center" },
   menuSlot: { width: controlSizes.sm, alignItems: "center", justifyContent: "center" },

@@ -137,6 +137,12 @@ function NavigationPanel({
       testID={docked ? "desktop-sidebar" : "navigation-drawer"}
     >
       <View style={styles.header}>
+        <ConversationHeading
+          title={t("assistant.title")}
+          label={t("assistant.new")}
+          onPress={sideChatActions.onCreateAssistant}
+          testID="assistant-create-button"
+        />
         {mainAssistant ? (
           <AssistantNavRow
             title={mainAssistant.name}
@@ -169,12 +175,6 @@ function NavigationPanel({
         testID={docked ? "desktop-sidebar-scroll" : undefined}
       >
         <View style={styles.conversations}>
-          <ConversationHeading
-            title={t("assistant.title")}
-            label={t("assistant.new")}
-            onPress={sideChatActions.onCreateAssistant}
-            testID="assistant-create-button"
-          />
           <AssistantList {...sideChatActions} />
           <ConversationHeading
             separated
@@ -230,7 +230,7 @@ function createStyles(colors: ThemeColors, _stateColors: ThemeStateColors) {
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.drawerEdge,
   },
-  header: { paddingHorizontal: 12, paddingBottom: 8 },
+  header: { gap: 2, paddingHorizontal: 12, paddingBottom: 2 },
   scroll: { flex: 1, minHeight: 0 },
   scrollContent: { flexGrow: 1 },
   conversations: { flexGrow: 1, gap: 2, paddingHorizontal: 12, paddingBottom: 8 },
